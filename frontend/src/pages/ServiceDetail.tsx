@@ -204,7 +204,11 @@ function ServiceDetail() {
                 <p>لا توجد مستندات مسجلة لهذه الخدمة حاليًا.</p>
               )}
 
-              <Link className="outline-btn" to={`/document-check?${new URLSearchParams({ service: procedure.service_slug, procedure: procedure.sub_type })}`}>
+              <Link
+                className="outline-btn"
+                to={`/document-check?${new URLSearchParams({ service: procedure.service_slug, procedure: procedure.sub_type })}`}
+                state={{ chunkId: procedure.chunk_id, documents: docs.filter((_, index) => checked.includes(index)) }}
+              >
                 راجع جاهزية المستندات ←
               </Link>
             </div>

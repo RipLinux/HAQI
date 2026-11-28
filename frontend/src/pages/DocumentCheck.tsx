@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import { disclaimer } from "../data/services";
 import { checkEligibility, getServices } from "../services/api";
@@ -7,6 +7,7 @@ import type { ApiService, EligibilityResult } from "../types/api";
 
 export default function DocumentCheck() {
   const [params, setParams] = useSearchParams();
+  const selectedChecklist = useLocation().state as { chunkId?: string; documents?: string[] } | null;
   const [services, setServices] = useState<ApiService[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -54,7 +55,13 @@ export default function DocumentCheck() {
                   <option key={service.chunk_id} value={service.chunk_id}>{service.service_name_ar}</option>
                 ))}
               </select>
-              {selected && <EligibilityForm key={selected.chunk_id} service={selected} />}
+              {selected && (
+                <EligibilityForm
+                  key={selected.chunk_id}
+                  service={selected}
+                  initialDocuments={selectedChecklist?.chunkId === selected.chunk_id ? selectedChecklist.documents : undefined}
+                />
+              )}
             </>
           )}
         </div>
@@ -64,8 +71,10 @@ export default function DocumentCheck() {
   );
 }
 
-function EligibilityForm({ service }: { service: ApiService }) {
-  const [documents, setDocuments] = useState<string[]>([]);
+function EligibilityForm({ service, initialDocuments = [] }: { service: ApiService; initialDocuments?: string[] }) {
+  const [documents, setDocuments] = useState(() =>
+    service.required_documents.filter((document) => initialDocuments.includes(document))
+  );
   const [age, setAge] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
