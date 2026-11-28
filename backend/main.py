@@ -194,13 +194,15 @@ def check_service_eligibility_and_documents(
     req_docs: list[str] = target["required_documents"]
     user_docs_norm = [normalize_arabic_text(d) for d in request.available_documents]
 
+    required_norm = {normalize_arabic_text(doc) for doc in req_docs}
+    free_text_docs = [doc for doc in user_docs_norm if doc not in required_norm]
     matched_docs: list[str] = []
     missing_docs: list[str] = []
     for req_doc in req_docs:
         req_norm = normalize_arabic_text(req_doc)
         req_tokens = [t for t in req_norm.split() if len(t) > 2]
-        is_present = any(
-            any(tok in u_doc for tok in req_tokens[:3]) for u_doc in user_docs_norm
+        is_present = req_norm in user_docs_norm or any(
+            any(tok in u_doc for tok in req_tokens[:3]) for u_doc in free_text_docs
         )
         if is_present:
             matched_docs.append(req_doc)

@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import { sampleQuestions, disclaimer } from "../data/services";
-import { sendChat } from "../services/api";
+import { deleteSession, sendChat, submitFeedback } from "../services/api";
 import type { ChatResponse } from "../types/api";
 
 type UiMessage = {
@@ -20,19 +20,27 @@ function Assistant() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [feedback, setFeedback] = useState<"idle" | "pending" | "saved" | "error">("idle");
+  const [deleting, setDeleting] = useState(false);
+  const [confirmedDelete, setConfirmedDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
+  const chatBody = useRef<HTMLDivElement>(null);
 
-  const send = async (text = value) => {
-    if (!text.trim() || loading) return;
+  useEffect(() => {
+    if (chatBody.current) chatBody.current.scrollTop = chatBody.current.scrollHeight;
+  }, [messages, loading]);
+
+  const send = async (text = value, retry = false) => {
+    if (!text.trim() || loading || deleting) return;
 
     const question = text.trim();
 
     setValue("");
     setError("");
 
-    setMessages((previous) => [
-      ...previous,
-      { role: "user", text: question },
-    ]);
+    if (!retry && question !== error) {
+      setMessages((previous) => [...previous, { role: "user", text: question }]);
+    }
 
     setLoading(true);
 
@@ -54,13 +62,9 @@ function Assistant() {
           response,
         },
       ]);
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "حدث خطأ غير متوقع";
-
-      setError(message);
+    } catch {
+      setError(question);
+      setValue((current) => current || question);
     } finally {
       setLoading(false);
     }
@@ -71,7 +75,35 @@ function Assistant() {
     setSessionId(null);
     setValue("");
     setError("");
+    setFeedback("idle");
+    setConfirmedDelete(false);
+    setDeleteError(false);
   };
+
+  async function rateConversation(helpful: boolean) {
+    if (!sessionId || feedback === "pending" || feedback === "saved") return;
+    setFeedback("pending");
+    try {
+      await submitFeedback(sessionId, helpful);
+      setFeedback("saved");
+    } catch {
+      setFeedback("error");
+    }
+  }
+
+  async function removeConversation() {
+    if (!sessionId || deleting) return;
+    setDeleting(true);
+    setDeleteError(false);
+    try {
+      await deleteSession(sessionId);
+      newConversation();
+    } catch {
+      setDeleteError(true);
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   return (
     <Shell>
@@ -102,12 +134,12 @@ function Assistant() {
               </small>
             </div>
 
-            <button type="button" onClick={newConversation}>
+            <button type="button" onClick={newConversation} disabled={loading || deleting || feedback === "pending"}>
               محادثة جديدة ↻
             </button>
           </div>
 
-          <div className="chat-body">
+          <div className="chat-body" ref={chatBody} role="log" aria-label="رسائل المحادثة">
             {messages.length === 0 ? (
               <div className="welcome-chat">
                 <span className="assistant-avatar big">ح</span>
@@ -383,15 +415,35 @@ function Assistant() {
           {error && (
             <div className="panel">
               <p>
-                تعذر الاتصال بالمساعد: {error}
+                تعذّر إرسال السؤال. حاولي مرة تانية.
               </p>
 
               <button
                 type="button"
-                onClick={() => send(value)}
+                onClick={() => send(error, true)}
               >
                 إعادة المحاولة
               </button>
+            </div>
+          )}
+
+          {sessionId && (
+            <div className="chat-actions" aria-label="خيارات المحادثة">
+              {feedback === "saved" ? <p role="status">تم حفظ تقييمك.</p> : (
+                <>
+                  <p>هل المحادثة كانت مفيدة؟</p>
+                  <button className="outline-btn" disabled={feedback === "pending" || deleting} onClick={() => rateConversation(true)}>مفيدة</button>
+                  <button className="outline-btn" disabled={feedback === "pending" || deleting} onClick={() => rateConversation(false)}>غير مفيدة</button>
+                  {feedback === "error" && <p role="alert">تعذّر حفظ التقييم.</p>}
+                </>
+              )}
+              {confirmedDelete ? (
+                <>
+                  <button className="outline-btn" disabled={deleting || loading || feedback === "pending"} onClick={removeConversation}>تأكيد حذف المحادثة</button>
+                  <button className="outline-btn" disabled={deleting} onClick={() => { setConfirmedDelete(false); setDeleteError(false); }}>إلغاء</button>
+                </>
+              ) : <button className="outline-btn" onClick={() => setConfirmedDelete(true)}>حذف المحادثة</button>}
+              {deleteError && <p role="alert">تعذّر حذف المحادثة.</p>}
             </div>
           )}
 
@@ -407,20 +459,21 @@ function Assistant() {
               onChange={(event) =>
                 setValue(event.target.value)
               }
+              aria-label="سؤالك للمساعد"
               placeholder="اكتب سؤالك بالعربي..."
               disabled={loading}
             />
 
             <button
               type="submit"
-              disabled={loading || !value.trim()}
+              disabled={loading || deleting || !value.trim()}
             >
               {loading ? "انتظر..." : "إرسال ←"}
             </button>
           </form>
 
           <p className="privacy-note">
-            يتم إرسال سؤالك إلى خادم المساعد المحلي لمعالجته.
+            يتم إرسال سؤالك إلى خادم المساعد لمعالجته.
             لا تكتب بيانات شخصية مثل رقمك القومي.
           </p>
         </div>
@@ -453,7 +506,7 @@ function Assistant() {
           <Link to="/services">دليل الخدمات</Link>
 
           <Link to="/document-check">
-            فحص المستندات (تجريبي)
+            فحص المستندات
           </Link>
 
           <Link to="/sources">

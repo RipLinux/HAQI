@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
@@ -299,10 +299,9 @@ function Home() {
             <Link to="/document-check">
               <span className="feature-icon">▧</span>
               <div>
-                <b>فحص المستندات (تجريبي)</b>
+                <b>فحص المستندات</b>
                 <p>
-                  اختار مستند وشوف قائمة مراجعة مقترحة قبل ما تروح.
-                  الفحص شكلي فقط ولا يتحقق من صحة المستند رسميًا.
+                  اختار الإجراء وحدد الأوراق اللي معاك عشان تعرف إيه الناقص قبل التقديم.
                 </p>
               </div>
               <strong>جرّب الفحص ←</strong>
@@ -313,7 +312,7 @@ function Home() {
               <div>
                 <b>الثقة والمصادر</b>
                 <p>
-                  نفرّق بوضوح بين روابط رسمية للتحقق ومصادر عيّنة توضيحية.
+                  راجع الجهة الناشرة وحالة التحقق لكل مصدر مسجل.
                 </p>
               </div>
               <strong>مركز الموثوقية ←</strong>

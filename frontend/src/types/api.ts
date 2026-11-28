@@ -105,3 +105,30 @@ export type ServiceDetailsResponse = {
   service_slug: string;
   procedures: ApiProcedure[];
 };
+
+export type OfficialDocument = {
+  doc_code: string;
+  title: string;
+  authority: string;
+  original_url: string;
+  last_updated: string;
+  verification_date: string;
+  version: string;
+  service_category: string;
+  is_official_verified: boolean;
+};
+
+export type EligibilityRequest = {
+  sub_type: string;
+  age: number | null;
+  available_documents: string[];
+};
+
+export type EligibilityResult = {
+  is_eligible: boolean;
+  eligibility_notes: string[];
+  required_documents: string[];
+  missing_documents: string[];
+  readiness_percentage: number;
+  official_reference: Citation;
+};

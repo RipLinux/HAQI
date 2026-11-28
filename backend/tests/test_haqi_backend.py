@@ -16,6 +16,7 @@ Tests:
 """
 
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -205,6 +206,33 @@ class TestHaqiBackend(unittest.TestCase):
         elig_data = elig_res.json()
         self.assertFalse(elig_data["is_eligible"])
         self.assertGreater(len(elig_data["missing_documents"]), 0)
+
+    def test_eligibility_check_matches_selected_checklist_entries_individually(self):
+        procedure = {
+            "required_documents": ["صورة بطاقة الرقم القومي", "صورة شهادة الميلاد"],
+            "eligibility_criteria": [],
+            "service_name_ar": "خدمة اختبار",
+            "sub_type": "general",
+            "doc_code": "TEST",
+            "doc_title": "مصدر اختبار",
+            "authority": "جهة اختبار",
+            "original_url": "https://example.org",
+            "last_updated": "2026-01-01",
+            "verification_date": "2026-01-01",
+            "version": "1.0",
+        }
+        with patch("main.db_manager.get_service_by_slug", return_value=[procedure]):
+            response = self.client.post(
+                "/api/v1/services/test/check-eligibility",
+                json={
+                    "sub_type": "general",
+                    "available_documents": [procedure["required_documents"][0]],
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["missing_documents"], [procedure["required_documents"][1]])
+        self.assertEqual(result["readiness_percentage"], 50)
 
     def test_09_metadata_registry_and_session_deletion(self):
         docs_res = self.client.get("/api/v1/documents")

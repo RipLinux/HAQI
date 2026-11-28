@@ -1,6 +1,65 @@
+import { useEffect, useState } from "react";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
-import SourceMini from "../components/services/SourceMini";
 import { disclaimer } from "../data/services";
-function Sources(){return <Shell><main className="page wrap"><div className="page-intro"><Badge>مركز الموثوقية</Badge><h1>المصادر والموثوقية</h1><p>كل إجابة في حقي لازم تكون مبنية على دليل. لو مفيش دليل كافي، بنقول كده بوضوح.</p></div><div className="trust-grid">{[["◈","الإجابة من الدليل","حقي يجيب فقط بما تدعمه المصادر المتاحة له — في النموذج: بيانات عيّنة محلية."],["↗","المصدر ظاهر دائمًا","كل إجابة تعرض مصادرها ونوعها: رابط رسمي للتحقق أو مصدر عيّنة."],["✓","امتناع بدل التخمين","عند غياب الدليل لا نخترع رسومًا أو مواعيد، ونوجّهك للجهة المختصة."]].map(x=><div className="trust-card" key={x[1]}><span>{x[0]}</span><h3>{x[1]}</h3><p>{x[2]}</p></div>)}</div><div className="panel"><h2>سجل المصادر (عيّنة)</h2><p className="muted-text">تواريخ المراجعة عناصر نائبة — لم تتم مراجعة أي مصدر فعليًا في النموذج</p><div className="table-wrap"><table><thead><tr><th>المصدر</th><th>الجهة</th><th>النوع</th><th>يغطي</th><th>آخر مراجعة</th></tr></thead><tbody><tr><td>الموقع الرسمي لوزارة الداخلية</td><td>وزارة الداخلية</td><td>رابط رسمي للتحقق</td><td>خدمات الأحوال المدنية</td><td>لم تتم المراجعة في النموذج</td></tr><tr><td>منصة مصر الرقمية</td><td>منصة حكومية رسمية</td><td>رابط رسمي للتحقق</td><td>الخدمات الحكومية الإلكترونية</td><td>لم تتم المراجعة في النموذج</td></tr><tr><td>دليل إجراءات شهادات الأحوال المدنية (عيّنة)</td><td>اسم جهة توضيحي</td><td>مصدر عيّنة</td><td>شهادة الميلاد، القيد العائلي</td><td>تاريخ المراجعة: عنصر نائب</td></tr><tr><td>دليل تجديد بطاقة الرقم القومي (عيّنة)</td><td>اسم جهة توضيحي</td><td>مصدر عيّنة</td><td>تجديد وتعديل بيانات البطاقة</td><td>تاريخ المراجعة: عنصر نائب</td></tr></tbody></table></div><SourceMini/><div className="notice">الروابط الرسمية معروضة لتتحقق بنفسك فقط. حقي لا يقرأ محتواها ولا يرتبط بها، ولا توجد أي شراكة أو تكامل مع جهات حكومية.</div></div><p className="disclaimer">{disclaimer}</p></main></Shell>}
-export default Sources;
+import { getDocuments } from "../services/api";
+import type { OfficialDocument } from "../types/api";
+
+export default function Sources() {
+  const [documents, setDocuments] = useState<OfficialDocument[] | null>(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getDocuments(controller.signal).then(setDocuments).catch(() => {
+      if (!controller.signal.aborted) setError(true);
+    });
+    return () => controller.abort();
+  }, [attempt]);
+
+  return (
+    <Shell>
+      <main className="page wrap">
+        <div className="page-intro">
+          <h1>المصادر والموثوقية</h1>
+          <p>راجعي الجهة الناشرة وحالة التحقق وتاريخ المراجعة لكل مصدر مسجل في حقي.</p>
+        </div>
+        <section aria-labelledby="source-register">
+          <h2 id="source-register">سجل المصادر</h2>
+          {error ? (
+            <div className="panel">
+              <p role="alert">تعذّر تحميل المصادر.</p>
+              <button className="outline-btn" onClick={() => {
+                setError(false);
+                setAttempt((current) => current + 1);
+              }}>إعادة المحاولة</button>
+            </div>
+          ) : documents === null ? (
+            <p role="status">جارٍ تحميل المصادر…</p>
+          ) : documents.length === 0 ? (
+            <p>لا توجد مصادر مسجلة حاليًا.</p>
+          ) : (
+            <ul className="source-register">
+              {documents.map((document) => (
+                <li className="panel" key={document.doc_code}>
+                  <Badge kind={document.is_official_verified ? "verified" : "warning"}>
+                    {document.is_official_verified ? "مصدر رسمي موثّق" : "بحاجة إلى تحقق"}
+                  </Badge>
+                  <h3>{document.title}</h3>
+                  <p>{document.authority} · {document.service_category}</p>
+                  <p>تاريخ التحقق {document.verification_date || "غير مسجل"}</p>
+                  <p>آخر تحديث {document.last_updated || "غير مسجل"} · الإصدار {document.version}</p>
+                  {/^https?:\/\//i.test(document.original_url) && (
+                    <a className="outline-btn" href={document.original_url} target="_blank" rel="noreferrer">فتح المصدر</a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <p className="disclaimer">{disclaimer}</p>
+      </main>
+    </Shell>
+  );
+}

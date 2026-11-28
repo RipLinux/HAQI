@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import ServiceCard from "../components/services/ServiceCard";
@@ -117,12 +117,15 @@ function Services() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            aria-label="ابحث عن خدمة"
             placeholder="ابحث عن خدمة… مثلًا: ميلاد"
           />
 
           <div className="chips">
             {categories.map((category) => (
               <button
+                type="button"
+                aria-pressed={cat === category}
                 className={cat === category ? "active" : ""}
                 onClick={() => setCat(category)}
                 key={category}
