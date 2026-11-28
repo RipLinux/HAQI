@@ -57,20 +57,21 @@ function Home() {
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   const nav = useNavigate();
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
     async function loadServices() {
       try {
         setLoading(true);
         setError("");
 
-        const response = await getServices();
+        const response = await getServices(controller.signal);
 
-        if (!active) return;
+        if (controller.signal.aborted) return;
 
         const cards = createServiceCards(response.services);
         const uniqueCategories = Array.from(
@@ -80,13 +81,13 @@ function Home() {
         setServices(cards);
         setCategories(uniqueCategories);
       } catch {
-        if (active) {
+        if (!controller.signal.aborted) {
           setError(
             "حصلت مشكلة أثناء تحميل الخدمات. تأكدي إن الاتصال بالخدمات شغال وحاولي تاني."
           );
         }
       } finally {
-        if (active) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
@@ -94,10 +95,8 @@ function Home() {
 
     loadServices();
 
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [attempt]);
 
   return (
     <Shell>
@@ -204,7 +203,7 @@ function Home() {
               <p role="alert">{error}</p>
               <button
                 className="outline-btn"
-                onClick={() => window.location.reload()}
+                onClick={() => setAttempt((current) => current + 1)}
               >
                 إعادة المحاولة
               </button>
@@ -242,7 +241,7 @@ function Home() {
               <div className="category-grid">
                 {categories.map((category, index) => (
                   <Link
-                    to="/services"
+                    to={`/services?${new URLSearchParams({ category })}`}
                     className="category-card"
                     key={category}
                   >

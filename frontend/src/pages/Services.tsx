@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import ServiceCard from "../components/services/ServiceCard";
@@ -45,23 +46,26 @@ function createServiceCards(apiServices: ApiService[]): GovernmentService[] {
 
 function Services() {
   const [search, setSearch] = useState("");
-  const [cat, setCat] = useState("الكل");
+  const [params, setParams] = useSearchParams();
+  const requestedCategory = params.get("category");
   const [services, setServices] = useState<GovernmentService[]>([]);
   const [categories, setCategories] = useState<string[]>(["الكل"]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const cat = requestedCategory && categories.includes(requestedCategory) ? requestedCategory : "الكل";
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
     async function loadServices() {
       try {
         setLoading(true);
         setError("");
 
-        const response = await getServices();
+        const response = await getServices(controller.signal);
 
-        if (!active) return;
+        if (controller.signal.aborted) return;
 
         const cards = createServiceCards(response.services);
         const uniqueCategories = Array.from(
@@ -71,11 +75,11 @@ function Services() {
         setServices(cards);
         setCategories(["الكل", ...uniqueCategories]);
       } catch {
-        if (active) {
+        if (!controller.signal.aborted) {
           setError("حصلت مشكلة أثناء تحميل الخدمات. تأكد إن الاتصال بالـAPI شغال وحاول تاني.");
         }
       } finally {
-        if (active) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
@@ -83,10 +87,8 @@ function Services() {
 
     loadServices();
 
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [attempt]);
 
   const filtered = useMemo(() => {
     const normalizedSearch = normalizeArabicText(search);
@@ -127,7 +129,12 @@ function Services() {
                 type="button"
                 aria-pressed={cat === category}
                 className={cat === category ? "active" : ""}
-                onClick={() => setCat(category)}
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  if (category === "الكل") next.delete("category");
+                  else next.set("category", category);
+                  setParams(next, { replace: true });
+                }}
                 key={category}
               >
                 {category}
@@ -145,7 +152,7 @@ function Services() {
             <p role="alert">{error}</p>
             <button
               className="outline-btn"
-              onClick={() => window.location.reload()}
+              onClick={() => setAttempt((current) => current + 1)}
             >
               إعادة المحاولة
             </button>

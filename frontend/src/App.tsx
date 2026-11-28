@@ -5,6 +5,7 @@ import ServiceDetail from "./pages/ServiceDetail";
 import Assistant from "./pages/Assistant";
 import DocumentCheck from "./pages/DocumentCheck";
 import Sources from "./pages/Sources";
+import NotFound from "./pages/NotFound";
 
 export default function App() {
   return <BrowserRouter><Routes>
@@ -14,6 +15,6 @@ export default function App() {
     <Route path="/assistant" element={<Assistant />} />
     <Route path="/document-check" element={<DocumentCheck />} />
     <Route path="/sources" element={<Sources />} />
-    <Route path="*" element={<Home />} />
+    <Route path="*" element={<NotFound />} />
   </Routes></BrowserRouter>;
 }
