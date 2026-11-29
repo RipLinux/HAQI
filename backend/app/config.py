@@ -15,7 +15,7 @@ class Settings:
     )
     app_version: str = os.getenv("APP_VERSION", "1.0.0")
     developer: str = "Maha — Backend, Database & Evaluation Lead"
-    debug: bool = os.getenv("DEBUG", "True").lower() in ("true", "1", "yes")
+    debug: bool = os.getenv("DEBUG", "False").lower() in ("true", "1", "yes")
     port: int = int(os.getenv("PORT", "8000"))
 
     # Database Configuration (PostgreSQL primary + local SQLite fallback)

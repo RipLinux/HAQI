@@ -5,6 +5,8 @@ Lead Developer: Maha — Backend, Database & Evaluation
 """
 
 
+import os
+
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -39,11 +41,14 @@ app = FastAPI(
     version=settings.app_version,
 )
 
+# Comma-separated allowed origins, e.g. CORS_ORIGINS=https://my-app.vercel.app
+CORS_ORIGINS = [o.strip() for o in (os.getenv("CORS_ORIGINS") or "*").split(",") if o.strip()]
+
 # Enable CORS for Heba's Arabic RTL Frontend & Mobile Interface (Slide 14 & 20)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=CORS_ORIGINS != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
