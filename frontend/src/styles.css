@@ -248,28 +248,36 @@ body,
   }
 }
 
-/* === Force Single Column on Narrow Viewports (<= 650px) === */
-@media (max-width: 650px) {
-  .service-grid,
-  .category-grid,
-  .how-grid,
-  .side-column,
-  .trust-grid,
-  .source-mini,
-  .feature-banners {
-    grid-template-columns: 1fr !important;
-  }
-}
 
-/* === Force Single Column on Narrow Viewports (<= 650px) === */
+
+.nav .nav-toggle { display: none; }
+:focus-visible { outline: 2px solid #006d68; outline-offset: 3px; }
+.source-register {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.source-register h3 { margin-top: 10px; }
+.source-register .outline-btn, .result-box .outline-btn { margin-top: 12px; }
+.eligibility-form { display: grid; gap: 14px; }
+.eligibility-form fieldset { min-inline-size: 0; margin: 0; padding: 12px; border: 1px solid #e1e9e5; border-radius: 10px; }
+.eligibility-form legend { font-weight: 700; }
+.eligibility-form input[type="number"] { display: block; max-width: 100%; width: 12rem; padding: 8px; border: 1px solid #c8ddd5; border-radius: 8px; }
+.eligibility-form progress { display: block; width: 100%; accent-color: #00827d; margin-block: 6px 16px; }
+.eligibility-form span, .result-box li { overflow-wrap: anywhere; }
+.chat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; }
+.chat-actions p { margin: 0; font-size: 13px; }
+
 @media (max-width: 650px) {
-  .service-grid,
-  .category-grid,
-  .how-grid,
-  .side-column,
-  .trust-grid,
-  .source-mini,
-  .feature-banners {
-    grid-template-columns: 1fr !important;
-  }
+  .nav .nav-toggle { display: inline-flex; min-height: 44px; }
+  .nav nav { display: none; }
+  .nav nav.nav-open { display: grid; flex-basis: 100%; gap: 0; }
+  .nav nav a { display: flex; align-items: center; min-height: 44px; padding-inline: 10px; font-size: 13px; }
+  .nav nav a.active { background: #e7f3ef; border-radius: 8px; }
+  .chat-input input, .upload-panel select, .eligibility-form input[type="number"] { font-size: 16px; }
+  .primary-btn, .outline-btn, .chips button, .chat-input button { min-height: 44px; }
+  .chat-head { flex-wrap: wrap; gap: 8px; padding-inline: 12px; }
+  .detail-layout, .source-register { grid-template-columns: minmax(0, 1fr); }
 }

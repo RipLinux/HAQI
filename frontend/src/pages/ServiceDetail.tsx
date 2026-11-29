@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
@@ -7,7 +7,7 @@ import type { ApiProcedure } from "../types/api";
 
 const subtypeNames: Record<string, string> = {
   first_time: "إصدار لأول مرة",
-  renewal: "تجديد البطاقة",
+  renewal: "تجديد",
   replacement: "بدل فاقد أو تالف",
   general: "الإجراء العام",
 };
@@ -131,7 +131,8 @@ function ServiceDetail() {
                 <button
                   type="button"
                   className={selectedIndex === index ? "active" : ""}
-                  key={item.id}
+                  key={item.chunk_id}
+                  aria-pressed={selectedIndex === index}
                   onClick={() => {
                     setSelectedIndex(index);
                     setChecked([]);
@@ -203,8 +204,12 @@ function ServiceDetail() {
                 <p>لا توجد مستندات مسجلة لهذه الخدمة حاليًا.</p>
               )}
 
-              <Link className="outline-btn" to="/document-check">
-                افحص مستند (تجريبي) ←
+              <Link
+                className="outline-btn"
+                to={`/document-check?${new URLSearchParams({ service: procedure.service_slug, procedure: procedure.sub_type })}`}
+                state={{ chunkId: procedure.chunk_id, documents: docs.filter((_, index) => checked.includes(index)) }}
+              >
+                راجع جاهزية المستندات ←
               </Link>
             </div>
 

@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
@@ -57,20 +57,21 @@ function Home() {
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   const nav = useNavigate();
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
     async function loadServices() {
       try {
         setLoading(true);
         setError("");
 
-        const response = await getServices();
+        const response = await getServices(controller.signal);
 
-        if (!active) return;
+        if (controller.signal.aborted) return;
 
         const cards = createServiceCards(response.services);
         const uniqueCategories = Array.from(
@@ -80,13 +81,13 @@ function Home() {
         setServices(cards);
         setCategories(uniqueCategories);
       } catch {
-        if (active) {
+        if (!controller.signal.aborted) {
           setError(
             "حصلت مشكلة أثناء تحميل الخدمات. تأكدي إن الاتصال بالخدمات شغال وحاولي تاني."
           );
         }
       } finally {
-        if (active) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
@@ -94,10 +95,8 @@ function Home() {
 
     loadServices();
 
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [attempt]);
 
   return (
     <Shell>
@@ -204,7 +203,7 @@ function Home() {
               <p role="alert">{error}</p>
               <button
                 className="outline-btn"
-                onClick={() => window.location.reload()}
+                onClick={() => setAttempt((current) => current + 1)}
               >
                 إعادة المحاولة
               </button>
@@ -242,7 +241,7 @@ function Home() {
               <div className="category-grid">
                 {categories.map((category, index) => (
                   <Link
-                    to="/services"
+                    to={`/services?${new URLSearchParams({ category })}`}
                     className="category-card"
                     key={category}
                   >
@@ -299,10 +298,9 @@ function Home() {
             <Link to="/document-check">
               <span className="feature-icon">▧</span>
               <div>
-                <b>فحص المستندات (تجريبي)</b>
+                <b>فحص المستندات</b>
                 <p>
-                  اختار مستند وشوف قائمة مراجعة مقترحة قبل ما تروح.
-                  الفحص شكلي فقط ولا يتحقق من صحة المستند رسميًا.
+                  اختار الإجراء وحدد الأوراق اللي معاك عشان تعرف إيه الناقص قبل التقديم.
                 </p>
               </div>
               <strong>جرّب الفحص ←</strong>
@@ -313,7 +311,7 @@ function Home() {
               <div>
                 <b>الثقة والمصادر</b>
                 <p>
-                  نفرّق بوضوح بين روابط رسمية للتحقق ومصادر عيّنة توضيحية.
+                  راجع الجهة الناشرة وحالة التحقق لكل مصدر مسجل.
                 </p>
               </div>
               <strong>مركز الموثوقية ←</strong>
