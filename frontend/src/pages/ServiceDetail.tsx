@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import { getServiceDetails } from "../services/api";
@@ -14,10 +14,11 @@ const subtypeNames: Record<string, string> = {
 
 function ServiceDetail() {
   const { id } = useParams();
+  const [params, setParams] = useSearchParams();
 
   const [procedures, setProcedures] = useState<ApiProcedure[]>([]);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [checked, setChecked] = useState<number[]>([]);
+  const [checklist, setChecklist] = useState<{ chunkId: string; indices: number[] }>();
+  const [shareStatus, setShareStatus] = useState<{ chunkId: string; copied: boolean }>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -34,8 +35,8 @@ function ServiceDetail() {
         if (controller.signal.aborted) return;
 
         setProcedures(response?.procedures ?? []);
-        setSelectedIndex(0);
-        setChecked([]);
+        setChecklist(undefined);
+        setShareStatus(undefined);
       } catch {
         if (!controller.signal.aborted) {
           setError("حصلت مشكلة أثناء تحميل تفاصيل الخدمة. تأكد من الاتصال وحاول مرة تانية.");
@@ -52,15 +53,27 @@ function ServiceDetail() {
     return () => controller.abort();
   }, [id, attempt]);
 
-  const procedure = procedures[selectedIndex];
+  const procedure = procedures.find((item) => item.chunk_id === params.get("procedure")) ?? procedures[0];
+  const checked = checklist && checklist.chunkId === procedure?.chunk_id ? checklist.indices : [];
+  const shareUrl = new URL(window.location.pathname, window.location.origin);
+  if (procedure) shareUrl.searchParams.set("procedure", procedure.chunk_id);
 
-  const toggleDocument = (index: number) => {
-    setChecked((current) =>
-      current.includes(index)
-        ? current.filter((item) => item !== index)
-        : [...current, index]
-    );
-  };
+  function selectProcedure(chunkId: string) {
+    const next = new URLSearchParams(params);
+    next.set("procedure", chunkId);
+    setParams(next, { replace: true });
+    setChecklist(undefined);
+    setShareStatus(undefined);
+  }
+
+  async function copyProcedureLink(chunkId: string) {
+    try {
+      await navigator.clipboard.writeText(shareUrl.href);
+      setShareStatus({ chunkId, copied: true });
+    } catch {
+      setShareStatus({ chunkId, copied: false });
+    }
+  }
 
   if (loading) {
     return (
@@ -120,22 +133,29 @@ function ServiceDetail() {
           ) : (
             <Badge kind="warning">المعلومات تحتاج إلى مراجعة المصدر الرسمي</Badge>
           )}
+          <div className="tool-links">
+            <button type="button" className="outline-btn" onClick={() => copyProcedureLink(procedure.chunk_id)}>
+              نسخ رابط الإجراء
+            </button>
+          </div>
+          {shareStatus?.chunkId === procedure.chunk_id && (
+            shareStatus.copied
+              ? <p role="status">تم نسخ رابط الإجراء.</p>
+              : <p role="status">انسخي رابط الإجراء من شريط العنوان بعد اختيار الإجراء، أو افتحي <a href={shareUrl.href}>الرابط المباشر</a>.</p>
+          )}
         </div>
 
         {procedures.length > 1 && (
           <div className="panel">
             <h2>اختار نوع الإجراء</h2>
             <div className="chips">
-              {procedures.map((item, index) => (
+              {procedures.map((item) => (
                 <button
                   type="button"
-                  className={selectedIndex === index ? "active" : ""}
+                  className={procedure.chunk_id === item.chunk_id ? "active" : ""}
                   key={item.chunk_id}
-                  aria-pressed={selectedIndex === index}
-                  onClick={() => {
-                    setSelectedIndex(index);
-                    setChecked([]);
-                  }}
+                  aria-pressed={procedure.chunk_id === item.chunk_id}
+                  onClick={() => selectProcedure(item.chunk_id)}
                 >
                   {subtypeNames[item.sub_type] ?? item.sub_type}
                 </button>
@@ -193,7 +213,10 @@ function ServiceDetail() {
                       <input
                         type="checkbox"
                         checked={checked.includes(index)}
-                        onChange={() => toggleDocument(index)}
+                        onChange={(event) => setChecklist({
+                          chunkId: procedure.chunk_id,
+                          indices: event.target.checked ? [...checked, index] : checked.filter((item) => item !== index),
+                        })}
                       />
                       <span>{document}</span>
                     </label>

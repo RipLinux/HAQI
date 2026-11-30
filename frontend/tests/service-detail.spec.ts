@@ -25,3 +25,34 @@ test("distinguishes a missing service from a temporary connection failure", asyn
   expect(requests).toBe(2);
 });
 
+
+test("copies a link to the selected procedure so it can be opened directly", async ({ page, context }) => {
+  const baseProcedure = {
+    service_slug: "national-id",
+    service_name_ar: "بطاقة الرقم القومي",
+    service_category: "الأحوال المدنية",
+  };
+
+  await context.route("**/api/v1/services/national-id", (route) => route.fulfill({
+    json: { procedures: [
+      { ...baseProcedure, chunk_id: "id-first-time", sub_type: "first_time", required_documents: ["شهادة الميلاد"] },
+      { ...baseProcedure, chunk_id: "id-renewal", sub_type: "renewal", required_documents: ["البطاقة القديمة"] },
+    ] },
+  }));
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/services/national-id");
+  await page.getByRole("checkbox", { name: "شهادة الميلاد" }).check();
+  await page.getByRole("button", { name: "تجديد", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "البطاقة القديمة" })).not.toBeChecked();
+  await page.getByRole("button", { name: "نسخ رابط الإجراء" }).click();
+  await expect(page.getByRole("status")).toHaveText("تم نسخ رابط الإجراء.");
+
+  const sharedUrl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(new URL(sharedUrl).searchParams.get("procedure")).toBe("id-renewal");
+  const recipient = await context.newPage();
+  await recipient.goto(sharedUrl);
+  await expect(recipient.getByRole("button", { name: "تجديد", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await recipient.reload();
+  await expect(recipient.getByRole("checkbox", { name: "البطاقة القديمة" })).toBeVisible();
+});
+
