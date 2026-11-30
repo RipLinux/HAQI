@@ -104,7 +104,7 @@ function Home() {
         <section className="hero">
           <div className="wrap hero-grid">
             <div>
-              <Badge>مساعد الخدمات العامة — نموذج تجريبي</Badge>
+              <Badge>مساعد الخدمات العامة</Badge>
 
               <h1>
                 افهم حقك…
@@ -173,7 +173,7 @@ function Home() {
                 </div>
 
                 <div className="original-card-footer">
-                  <span>● نموذج تجريبي</span>
+                  <span>مثال على استخدام المساعد</span>
                   <span className="number-dot">1</span>
                 </div>
               </div>

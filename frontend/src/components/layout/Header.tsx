@@ -8,7 +8,7 @@ function Header() {
 
   return (
     <>
-      <div className="top-alert">نموذج تجريبي · معلومات إرشادية عامة وليست استشارة قانونية</div>
+      <div className="top-alert">معلومات إرشادية عامة وليست استشارة قانونية</div>
       <header className="header" onKeyDown={(event) => {
         if (event.key === "Escape" && menuOpen) {
           setOpenOnPath(null);

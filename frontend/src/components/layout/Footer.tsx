@@ -24,7 +24,7 @@ function Footer() {
           <b>روابط</b>
           <Link to="/assistant">اسأل حقي</Link>
           <Link to="/services">دليل الخدمات</Link>
-          <Link to="/document-check">فحص المستندات (تجريبي)</Link>
+          <Link to="/document-check">فحص المستندات</Link>
           <Link to="/sources">المصادر والموثوقية</Link>
         </div>
 
@@ -39,7 +39,7 @@ function Footer() {
       </div>
 
       <div className="wrap copyright">
-        حقي · HAQI — نموذج عرض تجريبي
+        حقي · HAQI
       </div>
     </footer>
   );
