@@ -20,32 +20,28 @@ function ServiceDetail() {
   const [checked, setChecked] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
     async function loadDetails() {
       try {
         setLoading(true);
         setError("");
 
-        if (!id) {
-          throw new Error("معرّف الخدمة غير موجود.");
-        }
+        const response = id ? await getServiceDetails(id, controller.signal) : null;
+        if (controller.signal.aborted) return;
 
-        const response = await getServiceDetails(id);
-
-        if (!active) return;
-
-        setProcedures(response.procedures ?? []);
+        setProcedures(response?.procedures ?? []);
         setSelectedIndex(0);
         setChecked([]);
       } catch {
-        if (active) {
+        if (!controller.signal.aborted) {
           setError("حصلت مشكلة أثناء تحميل تفاصيل الخدمة. تأكد من الاتصال وحاول مرة تانية.");
         }
       } finally {
-        if (active) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
@@ -53,10 +49,8 @@ function ServiceDetail() {
 
     loadDetails();
 
-    return () => {
-      active = false;
-    };
-  }, [id]);
+    return () => controller.abort();
+  }, [id, attempt]);
 
   const procedure = procedures[selectedIndex];
 
@@ -84,10 +78,15 @@ function ServiceDetail() {
         <main className="page wrap">
           <div className="panel">
             <h1>{error ? "تعذّر تحميل الخدمة" : "الخدمة غير موجودة"}</h1>
-            <p>{error || "ملقيناش تفاصيل للخدمة المطلوبة."}</p>
-            <Link className="outline-btn" to="/services">
-              العودة لدليل الخدمات
-            </Link>
+            <p role={error ? "alert" : undefined}>{error || "ملقيناش تفاصيل للخدمة المطلوبة."}</p>
+            <div className="tool-links">
+              {error && (
+                <button className="outline-btn" type="button" onClick={() => setAttempt((current) => current + 1)}>
+                  إعادة المحاولة
+                </button>
+              )}
+              <Link to="/services">العودة لدليل الخدمات</Link>
+            </div>
           </div>
         </main>
       </Shell>

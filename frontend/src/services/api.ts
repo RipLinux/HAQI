@@ -35,11 +35,11 @@ export async function getServices(signal?: AbortSignal): Promise<ServicesListRes
 }
 
 export async function getServiceDetails(
-  slug: string
-): Promise<ServiceDetailsResponse> {
-  const response = await fetch(
-    `${API_URL}/services/${encodeURIComponent(slug)}`
-  );
+  slug: string,
+  signal?: AbortSignal
+): Promise<ServiceDetailsResponse | null> {
+  const response = await fetch(`${API_URL}/services/${encodeURIComponent(slug)}`, { signal });
+  if (response.status === 404) return null;
 
   if (!response.ok) {
     throw new Error(`Service details request failed with status ${response.status}`);
