@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import ServiceCard from "../components/services/ServiceCard";
@@ -7,6 +7,7 @@ import { getServices } from "../services/api";
 import type { ApiService } from "../types/api";
 import type { GovernmentService } from "../types/domain";
 import { normalizeArabicText } from "../utils/arabicText.js";
+import { useSavedServices } from "../utils/savedServices";
 
 const serviceNames: Record<string, string> = {
   "birth-certificate": "استخراج شهادة ميلاد مميكنة",
@@ -48,6 +49,8 @@ function Services() {
   const [search, setSearch] = useState("");
   const [params, setParams] = useSearchParams();
   const requestedCategory = params.get("category");
+  const showSaved = params.get("saved") === "1";
+  const { savedServices } = useSavedServices();
   const [services, setServices] = useState<GovernmentService[]>([]);
   const [categories, setCategories] = useState<string[]>(["الكل"]);
   const [loading, setLoading] = useState(true);
@@ -92,27 +95,34 @@ function Services() {
 
   const filtered = useMemo(() => {
     const normalizedSearch = normalizeArabicText(search);
+    const saved = new Set(savedServices);
 
     return services.filter(
       (service) =>
+        (!showSaved || saved.has(service.id)) &&
         (cat === "الكل" || service.cat === cat) &&
         normalizeArabicText(service.name + " " + service.desc).includes(
           normalizedSearch
         )
     );
-  }, [services, search, cat]);
+  }, [services, search, cat, showSaved, savedServices]);
 
   return (
     <Shell>
       <main className="page wrap">
         <div className="page-intro">
           <Badge>دليل الخدمات</Badge>
-          <h1>الخدمات العامة بخطوات واضحة</h1>
+          <h1>{showSaved ? "خدماتي المحفوظة" : "الخدمات العامة بخطوات واضحة"}</h1>
           <p>
             تصفّح الخدمات الحكومية واعرف الإجراءات والمستندات المطلوبة من
             بيانات الخدمات المتاحة.
           </p>
-          <Badge kind="muted">بيانات متصلة بالخدمات</Badge>
+          <div className="tool-links">
+            {showSaved
+              ? <Link to="/services">كل الخدمات</Link>
+              : <Link to="/services?saved=1">خدماتي المحفوظة</Link>}
+            {!showSaved && <Link to="/first-job">دليل أول وظيفة</Link>}
+          </div>
         </div>
 
         <div className="filter-box">
@@ -175,7 +185,7 @@ function Services() {
               </div>
             ) : (
               <div className="panel">
-                <p>مفيش خدمات مطابقة لبحثك.</p>
+                <p>{showSaved && savedServices.length === 0 ? "لسه ما حفظتيش أي خدمة. افتحي تفاصيل أي خدمة واضغطي «حفظ الخدمة»." : "مفيش خدمات مطابقة لبحثك."}</p>
               </div>
             )}
           </>

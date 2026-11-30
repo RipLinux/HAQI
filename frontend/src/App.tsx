@@ -6,6 +6,7 @@ import Assistant from "./pages/Assistant";
 import DocumentCheck from "./pages/DocumentCheck";
 import Sources from "./pages/Sources";
 import NotFound from "./pages/NotFound";
+import FirstJob from "./pages/FirstJob";
 
 export default function App() {
   return <BrowserRouter><Routes>
@@ -14,6 +15,8 @@ export default function App() {
     <Route path="/services/:id" element={<ServiceDetail />} />
     <Route path="/assistant" element={<Assistant />} />
     <Route path="/document-check" element={<DocumentCheck />} />
+    <Route path="/prepare" element={<DocumentCheck journey />} />
+    <Route path="/first-job" element={<FirstJob />} />
     <Route path="/sources" element={<Sources />} />
     <Route path="*" element={<NotFound />} />
   </Routes></BrowserRouter>;

@@ -82,6 +82,18 @@ INTENT_META: Dict[str, tuple] = {
     "notary_power_of_attorney": ("Notary Power of Attorney (توكيل رسمي بالشهر العقاري)", "مصلحة الشهر العقاري والتوثيق"),
     "social_pension_support": ("Social Solidarity Pension (تكافل وكرامة)", "وزارة التضامن الاجتماعي"),
     "passport_service": ("Passport Issuance/Renewal (استخراج أو تجديد جواز السفر)", "الإدارة العامة للجوازات والهجرة والجنسية"),
+    "employment_certificate": ("إصدار شهادة القيد كعب العمل", "وزارة العمل"),
+    "insurance_periods": (
+        "الاستعلام عن مدد الاشتراك في التأمين الاجتماعي",
+        "الهيئة القومية للتأمين الاجتماعي",
+    ),
+    "pension_payment_lookup": (
+        "الاستعلام عن المعاش المنصرف للقائم بالصرف",
+        "الهيئة القومية للتأمين الاجتماعي",
+    ),
+    "pension_payment_channel": ("طلب تعديل جهة صرف المعاش", "الهيئة القومية للتأمين الاجتماعي"),
+    "insurance_number_lookup": ("الاستعلام عن الرقم التأميني", "الهيئة القومية للتأمين الاجتماعي"),
+    "insurance_number_registration": ("تسجيل رقم تأميني لأول مرة", "الهيئة القومية للتأمين الاجتماعي"),
 }
 
 # Which part of the answer the citizen is asking about (used for follow-up questions).
@@ -184,7 +196,55 @@ class ArabicNLPService:
         sub_type: Optional[str] = "general"
         sector = "غير محدد"
 
-        if any(w in norm for w in ("بطاقه", "بطاقتي", "رقم قومي", "الرقم القومي")):
+        if any(phrase in norm for phrase in ("كعب العمل", "كعب عمل", "شهاده قيد للعمل", "شهاده القيد")):
+            intent = "employment_certificate"
+            intent_ar, sector = INTENT_META[intent]
+        elif any(
+            normalize_arabic_text(phrase) in norm
+            for phrase in (
+                "مدد الاشتراك",
+                "مدد التأمين",
+                "مدة اشتراكي",
+                "مدتي التأمينية",
+                "مدة تأمينية",
+                "سنين التأمين",
+                "الأجر التأميني",
+            )
+        ):
+            intent = "insurance_periods"
+            intent_ar, sector = INTENT_META[intent]
+        elif any(
+            normalize_arabic_text(phrase) in norm
+            for phrase in (
+                "المعاش المنصرف",
+                "قيمة المعاش",
+                "معاشي كام",
+                "مبلغ المعاش",
+                "المعاش اللي نزل",
+            )
+        ):
+            intent = "pension_payment_lookup"
+            intent_ar, sector = INTENT_META[intent]
+        elif any(
+            normalize_arabic_text(phrase) in norm
+            for phrase in (
+                "تغيير جهة صرف المعاش",
+                "تعديل جهة صرف المعاش",
+                "تغيير مكان صرف المعاش",
+                "تحويل المعاش",
+                "انقل صرف المعاش",
+                "أنقل المعاش",
+            )
+        ):
+            intent = "pension_payment_channel"
+            intent_ar, sector = INTENT_META[intent]
+        elif any(phrase in norm for phrase in ("رقم تاميني", "رقمي التاميني", "الرقم التاميني")):
+            registration = any(
+                word in norm for word in ("تسجيل", "اول مره", "رقم تاميني جديد", "مفيش رقم", "مافيش رقم")
+            )
+            intent = "insurance_number_registration" if registration else "insurance_number_lookup"
+            intent_ar, sector = INTENT_META[intent]
+        elif any(w in norm for w in ("بطاقه", "بطاقتي", "رقم قومي", "الرقم القومي")):
             intent = "national_id_application"
             intent_ar = "National ID Application (إصدار بطاقة رقم قومي)"
             sector = "قطاع الأحوال المدنية"
@@ -320,6 +380,9 @@ class ArabicNLPService:
             return "إجراءات ومستندات التقديم على معاش تكافل وكرامة – وزارة التضامن الاجتماعي"
         if intent == "passport_service":
             return "إجراءات ومستندات استخراج وتجديد جواز السفر المميكن – الإدارة العامة للجوازات"
+        if intent in INTENT_META:
+            service, authority = INTENT_META[intent]
+            return f"{service} – {authority}"
         return fallback_norm
 
 

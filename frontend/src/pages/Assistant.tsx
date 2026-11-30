@@ -12,15 +12,30 @@ type UiMessage = {
   response?: ChatResponse;
 };
 
+const conversationKey = "haqi.assistant.conversation";
+type SavedConversation = { id: string; messages: UiMessage[]; rated?: boolean };
+
+function readConversation(): SavedConversation | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(conversationKey) ?? "null");
+    return typeof saved?.id === "string" && saved.id && Array.isArray(saved.messages)
+      ? saved
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function Assistant() {
   const [params] = useSearchParams();
 
   const [value, setValue] = useState(params.get("q") || "");
-  const [messages, setMessages] = useState<UiMessage[]>([]);
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [conversation, setConversation] = useState(readConversation);
+  const [messages, setMessages] = useState<UiMessage[]>(() => conversation?.messages ?? []);
+  const sessionId = conversation?.id;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [feedback, setFeedback] = useState<"idle" | "pending" | "saved" | "error">("idle");
+  const [feedback, setFeedback] = useState<"idle" | "pending" | "saved" | "error">(() => conversation?.rated ? "saved" : "idle");
   const [deleting, setDeleting] = useState(false);
   const [confirmedDelete, setConfirmedDelete] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
@@ -30,6 +45,15 @@ function Assistant() {
     if (chatBody.current) chatBody.current.scrollTop = chatBody.current.scrollHeight;
   }, [messages, loading]);
 
+  useEffect(() => {
+    try {
+      if (conversation) sessionStorage.setItem(conversationKey, JSON.stringify(conversation));
+      else sessionStorage.removeItem(conversationKey);
+    } catch {
+      // Chat remains usable when the browser blocks storage.
+    }
+  }, [conversation]);
+
   const send = async (text = value, retry = false) => {
     if (!text.trim() || loading || deleting) return;
 
@@ -38,9 +62,10 @@ function Assistant() {
     setValue("");
     setError("");
 
-    if (!retry && question !== error) {
-      setMessages((previous) => [...previous, { role: "user", text: question }]);
-    }
+    const pendingMessages: UiMessage[] = retry || question === error
+      ? messages
+      : [...messages, { role: "user", text: question }];
+    setMessages(pendingMessages);
 
     setLoading(true);
 
@@ -52,16 +77,16 @@ function Assistant() {
         service_category: null,
       });
 
-      setSessionId(response.session_id);
-
-      setMessages((previous) => [
-        ...previous,
-        {
-          role: "bot",
-          text: response.answer,
-          response,
-        },
-      ]);
+      const nextMessages: UiMessage[] = [
+        ...pendingMessages,
+        { role: "bot", text: response.answer, response },
+      ];
+      setMessages(nextMessages);
+      setConversation((previous) => ({
+        id: response.session_id,
+        messages: nextMessages,
+        rated: previous?.rated,
+      }));
     } catch {
       setError(question);
       setValue((current) => current || question);
@@ -72,7 +97,7 @@ function Assistant() {
 
   const newConversation = () => {
     setMessages([]);
-    setSessionId(null);
+    setConversation(null);
     setValue("");
     setError("");
     setFeedback("idle");
@@ -85,6 +110,7 @@ function Assistant() {
     setFeedback("pending");
     try {
       await submitFeedback(sessionId, helpful);
+      setConversation((current) => current ? { ...current, rated: true } : current);
       setFeedback("saved");
     } catch {
       setFeedback("error");

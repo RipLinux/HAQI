@@ -13,5 +13,5 @@ export function validateDocumentFile(file: File | null | undefined) {
   const allowedMimeTypes = ALLOWED_DOCUMENT_TYPES[extension];
   if (!allowedMimeTypes) return { valid: false, code: "extension", message: "نوع الملف غير مدعوم. استخدمي JPG أو PNG أو WEBP أو PDF." };
   if (file.type && !allowedMimeTypes.includes(file.type)) return { valid: false, code: "mime", message: "امتداد الملف لا يتوافق مع نوعه." };
-  return { valid: true, code: "ok", message: "الملف مقبول للفحص الشكلي التجريبي." };
+  return { valid: true, code: "ok", message: "الملف مقبول للفحص الشكلي." };
 }
