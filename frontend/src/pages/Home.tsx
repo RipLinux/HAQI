@@ -295,6 +295,14 @@ function Home() {
           </div>
 
           <div className="feature-banners">
+            <Link to="/prepare">
+              <span className="feature-icon" aria-hidden="true">✓</span>
+              <div><b>جهّز معاملتك</b><p>اختار إجراء البطاقة وراجع الورق الناقص في نفس الصفحة.</p></div>
+            </Link>
+            <Link to="/first-job">
+              <span className="feature-icon" aria-hidden="true">↗</span>
+              <div><b>دليل أول وظيفة</b><p>اتعرف على خدمة كعب العمل وطريقة الوصول للتقديم الرسمي.</p></div>
+            </Link>
             <Link to="/document-check">
               <span className="feature-icon">▧</span>
               <div>

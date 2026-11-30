@@ -121,6 +121,7 @@ function Services() {
             {showSaved
               ? <Link to="/services">كل الخدمات</Link>
               : <Link to="/services?saved=1">خدماتي المحفوظة</Link>}
+            {!showSaved && <Link to="/first-job">دليل أول وظيفة</Link>}
           </div>
         </div>
 

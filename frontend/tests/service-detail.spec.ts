@@ -23,6 +23,10 @@ test("distinguishes a missing service from a temporary connection failure", asyn
   await page.getByRole("button", { name: "إعادة المحاولة" }).click();
   await expect(page.getByRole("heading", { name: "بطاقة الرقم القومي" })).toBeVisible();
   expect(requests).toBe(2);
+  const report = page.getByRole("link", { name: "بلّغي عن معلومة قديمة على GitHub" });
+  const reportUrl = new URL((await report.getAttribute("href"))!);
+  expect(reportUrl.pathname).toBe("/RipLinux/HAQI/issues/new");
+  expect(reportUrl.searchParams.get("body")).toContain("procedure=national-id-renewal");
 });
 
 
@@ -55,4 +59,3 @@ test("copies a link to the selected procedure so it can be opened directly", asy
   await recipient.reload();
   await expect(recipient.getByRole("checkbox", { name: "البطاقة القديمة" })).toBeVisible();
 });
-

@@ -128,6 +128,7 @@ export type EligibilityResult = {
   is_eligible: boolean;
   eligibility_notes: string[];
   required_documents: string[];
+  matched_documents: string[];
   missing_documents: string[];
   readiness_percentage: number;
   official_reference: Citation;

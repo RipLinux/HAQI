@@ -114,6 +114,12 @@ function ServiceDetail() {
   const eligibility = procedure.eligibility_criteria ?? [];
 
   const serviceName = procedure.service_name_ar;
+  const reportUrl = new URL("https://github.com/RipLinux/HAQI/issues/new");
+  reportUrl.searchParams.set("title", `مراجعة معلومة — ${serviceName}`);
+  reportUrl.searchParams.set("body", `رابط الإجراء: ${shareUrl.href}\nكود المصدر: ${procedure.doc_code || "غير مسجل"}\n\nالمعلومة اللي محتاجة مراجعة:\n\nالمصدر الرسمي البديل (لو متاح):\n`);
+  const sourceNote = procedure.verification_date && procedure.is_official_verified
+    ? `تاريخ التحقق ${procedure.verification_date}`
+    : "راجعي الجهة الرسمية للتأكيد";
   const subtypeName =
     subtypeNames[procedure.sub_type] ?? procedure.sub_type;
 
@@ -146,6 +152,9 @@ function ServiceDetail() {
               حفظ الخدمة
             </button>
             <Link to="/services?saved=1">خدماتي المحفوظة</Link>
+            {procedure.service_slug === "national-id" && (
+              <Link to={`/prepare?${new URLSearchParams({ procedure: procedure.sub_type })}`}>جهّز معاملتك</Link>
+            )}
             <button type="button" className="outline-btn" onClick={() => copyProcedureLink(procedure.chunk_id)}>
               نسخ رابط الإجراء
             </button>
@@ -209,6 +218,7 @@ function ServiceDetail() {
               <div className="panel-title">
                 <div>
                   <h2>المستندات المطلوبة</h2>
+                  <p><a className="text-link" href="#service-source">{sourceNote}</a></p>
                   <small>
                     {checked.length}/{docs.length}
                   </small>
@@ -259,7 +269,7 @@ function ServiceDetail() {
               </div>
             )}
 
-            <div className="panel">
+            <div className="panel" id="service-source">
               <h2>المصدر والمعلومات المرجعية</h2>
               <p>
                 <b>عنوان المصدر: </b>
@@ -277,7 +287,7 @@ function ServiceDetail() {
                 <b>تاريخ التحقق: </b>
                 {procedure.verification_date || "غير محدد"}
               </p>
-              {procedure.original_url && (
+              {/^https?:\/\//i.test(procedure.original_url ?? "") && (
                 <a
                   className="outline-btn"
                   href={procedure.original_url}
@@ -287,6 +297,10 @@ function ServiceDetail() {
                   فتح المصدر الأصلي ←
                 </a>
               )}
+              <div className="tool-links">
+                <a href={reportUrl.href} target="_blank" rel="noreferrer">بلّغي عن معلومة قديمة على GitHub</a>
+              </div>
+              <p>البلاغ علني. اكتبي المعلومة اللي محتاجة مراجعة من غير بيانات شخصية.</p>
             </div>
           </div>
 
@@ -299,11 +313,13 @@ function ServiceDetail() {
             <div className="panel">
               <h3>المدة المتوقعة</h3>
               <b>{procedure.processing_time || "غير محددة"}</b>
+              <p><a className="text-link" href="#service-source">{sourceNote}</a></p>
             </div>
 
             <div className="panel">
               <h3>الرسوم</h3>
               <b>{procedure.fees_text || "غير محددة"}</b>
+              <p><a className="text-link" href="#service-source">{sourceNote}</a></p>
             </div>
 
             <div className="panel">

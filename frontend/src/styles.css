@@ -286,3 +286,30 @@ body,
   border-color: #00827d;
   color: #005c56;
 }
+
+.procedure-comparison summary { cursor: pointer; font-weight: 700; }
+.procedure-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+  margin-block: 12px;
+}
+.procedure-comparison-grid article { min-width: 0; }
+.print-checklist { display: none; }
+
+@media print {
+  #root:has(.print-checklist) > :not(main),
+  main:has(.print-checklist) > :not(.upload-panel),
+  .upload-panel:has(.print-checklist) > :not(.eligibility-form),
+  .eligibility-form:has(.print-checklist) > :not(.print-checklist) { display: none; }
+
+  .print-checklist { display: block; color: #000; }
+  main:has(.print-checklist), .upload-panel:has(.print-checklist) {
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: #fff;
+  }
+}

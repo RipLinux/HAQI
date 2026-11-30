@@ -5,14 +5,21 @@ import { disclaimer } from "../data/services";
 import { checkEligibility, getServices } from "../services/api";
 import type { ApiService, EligibilityResult } from "../types/api";
 
-export default function DocumentCheck() {
+const idScenarios: Record<string, string> = {
+  first_time: "دي أول بطاقة ليا",
+  renewal: "بطاقتي محتاجة تجديد",
+  replacement: "بطاقتي ضاعت أو اتلفت",
+};
+
+export default function DocumentCheck({ journey = false }: { journey?: boolean }) {
   const [params, setParams] = useSearchParams();
   const selectedChecklist = useLocation().state as { chunkId?: string; documents?: string[] } | null;
   const [services, setServices] = useState<ApiService[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const selected = services?.find((service) =>
-    service.service_slug === params.get("service") && service.sub_type === params.get("procedure")
+  const options = journey ? services?.filter((item) => item.service_slug === "national-id") : services;
+  const selected = options?.find((service) =>
+    service.service_slug === (journey ? "national-id" : params.get("service")) && service.sub_type === params.get("procedure")
   );
 
   useEffect(() => {
@@ -27,8 +34,10 @@ export default function DocumentCheck() {
     <Shell>
       <main className="page wrap narrow">
         <div className="page-intro">
-          <h1>فحص المستندات</h1>
-          <p>اختاري الإجراء وحددي المستندات اللي معاكي عشان تعرفي إيه الناقص قبل التقديم.</p>
+          <h1>{journey ? "جهّز معاملتك" : "فحص المستندات"}</h1>
+          <p>{journey
+            ? "اختاري موقفك مع بطاقة الرقم القومي، وشوفي الخطوات والورق اللي ناقص قبل التقديم."
+            : "اختاري الإجراء وحددي المستندات اللي معاكي عشان تعرفي إيه الناقص قبل التقديم."}</p>
         </div>
         <div className="panel upload-panel">
           {loadError ? (
@@ -39,22 +48,53 @@ export default function DocumentCheck() {
                 setAttempt((current) => current + 1);
               }}>إعادة المحاولة</button>
             </>
-          ) : services === null ? (
+          ) : options == null ? (
             <p role="status">جارٍ تحميل الإجراءات…</p>
-          ) : services.length === 0 ? (
+          ) : options.length === 0 ? (
             <p>لا توجد إجراءات متاحة للفحص حاليًا.</p>
           ) : (
             <>
               <label className="field-label" htmlFor="procedure">الإجراء</label>
               <select id="procedure" value={selected?.chunk_id ?? ""} onChange={(event) => {
-                const service = services.find((item) => item.chunk_id === event.target.value);
+                const service = options.find((item) => item.chunk_id === event.target.value);
                 setParams(service ? { service: service.service_slug, procedure: service.sub_type } : {}, { replace: true });
               }}>
                 <option value="">اختاري إجراء</option>
-                {services.map((service) => (
-                  <option key={service.chunk_id} value={service.chunk_id}>{service.service_name_ar}</option>
+                {options.map((service) => (
+                  <option key={service.chunk_id} value={service.chunk_id}>{journey ? idScenarios[service.sub_type] ?? service.service_name_ar : service.service_name_ar}</option>
                 ))}
               </select>
+              {journey && options.length > 1 && (
+                <details className="procedure-comparison">
+                  <summary>قارني بين إجراءات البطاقة</summary>
+                  <div className="procedure-comparison-grid">
+                    {options.map((item) => (
+                      <article className="result-box" key={item.chunk_id}>
+                        <h3>{idScenarios[item.sub_type] ?? item.service_name_ar}</h3>
+                        {item.required_documents.length > 0
+                          ? <ul>{item.required_documents.map((document) => <li key={document}>{document}</li>)}</ul>
+                          : <p>المستندات غير مسجلة.</p>}
+                        <p>الرسوم المسجلة: {item.fees_text || "غير محددة"}</p>
+                        <p>المدة المسجلة: {item.processing_time || "غير محددة"}</p>
+                        <button type="button" className="outline-btn" onClick={() => setParams({ procedure: item.sub_type })}>
+                          اختاري الإجراء
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                </details>
+              )}
+              {journey && selected && (
+                <section className="result-box">
+                  <h2>خطوات الإجراء</h2>
+                  {selected.steps.length ? (
+                    <ol>{selected.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+                  ) : <p>مفيش خطوات مسجلة للإجراء ده حاليًا.</p>}
+                  {/^https?:\/\//i.test(selected.source_url) && (
+                    <a className="outline-btn" href={selected.source_url} target="_blank" rel="noreferrer">راجعي الجهة الرسمية</a>
+                  )}
+                </section>
+              )}
               {selected && (
                 <EligibilityForm
                   key={selected.chunk_id}
@@ -150,6 +190,25 @@ function EligibilityForm({ service, initialDocuments = [] }: { service: ApiServi
             <a className="outline-btn" href={result.official_reference.original_url} target="_blank" rel="noreferrer">راجعي المصدر</a>
           )}
         </section>
+      )}
+      {result && result.required_documents.length > 0 && (
+        <>
+          <button className="outline-btn" type="button" onClick={() => window.print()}>طباعة القائمة أو حفظها PDF</button>
+          <section className="print-checklist" aria-label="قائمة تجهيز المستندات">
+            <h1>حقي — قائمة تجهيز المستندات</h1>
+            <p>{service.service_name_ar}</p>
+            <h2>المستندات المتوفرة</h2>
+            {result.matched_documents.length > 0
+              ? <ul>{result.matched_documents.map((document) => <li key={document}>{document}</li>)}</ul>
+              : <p>لم تُحدد مستندات متوفرة.</p>}
+            <h2>المستندات الناقصة</h2>
+            {result.missing_documents.length > 0
+              ? <ul>{result.missing_documents.map((document) => <li key={document}>{document}</li>)}</ul>
+              : <p>كل المستندات المدرجة متوفرة حسب اختياراتك.</p>}
+            <p>{result.official_reference.title} — تاريخ التحقق {result.official_reference.verification_date || "غير مسجل"}</p>
+            <p>{disclaimer}</p>
+          </section>
+        </>
       )}
     </form>
   );
