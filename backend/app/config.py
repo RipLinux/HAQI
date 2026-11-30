@@ -49,6 +49,7 @@ class Settings:
 
     trusted_domains: tuple = (
         "digital.gov.eg",
+        "khadamatmisr.gov.eg",
         "moi.gov.eg",
         "cso.moi.gov.eg",
         "moss.gov.eg",

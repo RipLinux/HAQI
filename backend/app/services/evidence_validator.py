@@ -86,7 +86,11 @@ class EvidenceValidationService:
         source_verified = self._verify_source_authority(top_chunk)
 
         # Pillar 2: فحص الصلة (Relevance Check against threshold)
-        relevance_passed = max_rel_score >= settings.min_relevance_score
+        relevance_passed = (
+            max_rel_score >= settings.min_relevance_score
+            and top_chunk.get("intent_tag") == nlp_result.extracted_intent
+            and (not nlp_result.sub_type or top_chunk.get("sub_type") == nlp_result.sub_type)
+        )
 
         # Pillar 3: تتبع التواريخ (Date & Freshness Tracking)
         freshness_status = self._check_source_freshness(top_chunk)

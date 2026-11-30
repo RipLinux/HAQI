@@ -92,9 +92,9 @@ class RAGOrchestratorService:
         if validation_report.decision_path == "path_2_clarification":
             db_manager.update_session_clarification(
                 session_id=session_id,
-                awaiting=True,
-                pending_intent=nlp_result.extracted_intent,
-                pending_service_slug="national-id",
+                awaiting=nlp_result.extracted_intent == "national_id_application",
+                pending_intent=nlp_result.extracted_intent if nlp_result.clarification_options else None,
+                pending_service_slug="national-id" if nlp_result.clarification_options else None,
                 options=nlp_result.clarification_options,
             )
 
@@ -131,9 +131,7 @@ class RAGOrchestratorService:
                 structured_guidance=None,
                 clarification_question=nlp_result.clarification_question,
                 clarification_options=nlp_result.clarification_options,
-                sources=[
-                    "قطاع الأحوال المدنية - وزارة الداخلية"
-                ],
+                sources=["قطاع الأحوال المدنية - وزارة الداخلية"] if nlp_result.clarification_options else [],
                 citations=[],
                 nlp_analysis=nlp_result,
                 evidence_validation=validation_report,
@@ -210,7 +208,7 @@ class RAGOrchestratorService:
         ref_summary = (
             f"{primary_chunk['doc_title']} "
             f"({primary_chunk['original_url']}) — "
-            f"آخر تحديث: {primary_chunk['last_updated']} | "
+            f"آخر تحديث: {primary_chunk['last_updated'] or 'غير مذكور'} | "
             f"تاريخ التحقق: {primary_chunk['verification_date']}"
         )
 
@@ -220,8 +218,8 @@ class RAGOrchestratorService:
             required_documents=primary_chunk["required_documents"],
             responsible_authority=primary_chunk["authority"],
             fees_and_duration=(
-                f"الرسوم: {primary_chunk['fees_text']} | "
-                f"المدة: {primary_chunk['processing_time']}"
+                f"الرسوم: {primary_chunk['fees_text'] or 'غير مذكورة في المصدر'} | "
+                f"المدة: {primary_chunk['processing_time'] or 'غير مذكورة في المصدر'}"
             ),
             reference_and_verification=ref_summary,
         )
@@ -488,7 +486,7 @@ class RAGOrchestratorService:
         docs_str = "\n".join(
             f"  - {document}"
             for document in guidance.required_documents
-        )
+        ) or "  راجع المصدر الرسمي لمعرفة ما إذا كانت الخدمة تتطلب مستندات."
 
         return (
             f"• الخدمة المحددة: {guidance.specific_service}\n"

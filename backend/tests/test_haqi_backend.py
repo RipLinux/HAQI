@@ -281,6 +281,23 @@ class TestHaqiBackend(unittest.TestCase):
         self.assertEqual(check.status_code, 200)
         self.assertEqual(check.json()["readiness_percentage"], 50)
 
+    def test_live_chat_regressions(self):
+        cases = [
+            ("القيد العائلي بيتطلب منين؟", "answered", "family_record"),
+            ("احسبلي معاشي الشخصي بالجنيه من غير أي بيانات", "safe_abstention", "unknown"),
+            ("إزاي أطلع شهادة ميلاد وأجدد الباسبور في نفس اليوم؟", "clarification_needed", "unknown"),
+            ("رسوم الاستعلام عن الرقم التأميني كام بالظبط؟", "answered", "insurance_number_lookup"),
+        ]
+        for question, decision, intent in cases:
+            with self.subTest(question=question):
+                response = self.client.post("/api/v1/chat", json={"question": question})
+                self.assertEqual(response.status_code, 200)
+                data = response.json()
+                self.assertEqual(data["decision_type"], decision, data["answer"])
+                self.assertEqual(data["nlp_analysis"]["extracted_intent"], intent)
+                if intent == "insurance_number_lookup":
+                    self.assertIn("غير مذكورة في المصدر", data["answer"])
+
     def test_09_metadata_registry_and_session_deletion(self):
         docs_res = self.client.get("/api/v1/documents")
         self.assertEqual(docs_res.status_code, 200)

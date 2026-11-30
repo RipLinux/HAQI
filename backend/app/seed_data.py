@@ -14,7 +14,7 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "doc_code": "CSO-NID-2025-V3",
         "title": "دليل خدمات وإجراءات بطاقة الرقم القومي — قطاع الأحوال المدنية",
         "authority": "قطاع الأحوال المدنية - وزارة الداخلية",
-        "original_url": "https://digital.gov.eg/categories/civil-status/national-id",
+        "original_url": "https://publicservices.moi.gov.eg/",
         "publication_date": "2024-06-15",
         "last_updated": "2025-09-10",
         "service_category": "قطاع الأحوال المدنية",
@@ -27,7 +27,7 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "doc_code": "CSO-CERT-2025-V2",
         "title": "دليل استخراج الوثائق المميكنة (شهادة الميلاد، الوفاة، القيد العائلي، الزواج والطلاق)",
         "authority": "قطاع الأحوال المدنية - وزارة الداخلية",
-        "original_url": "https://cso.moi.gov.eg/services/certificates-guide",
+        "original_url": "https://www.moi.gov.eg/home/directoryservices",
         "publication_date": "2024-03-01",
         "last_updated": "2025-08-20",
         "service_category": "قطاع الأحوال المدنية",
@@ -40,7 +40,7 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "doc_code": "MOJ-NOTARY-2025-V1",
         "title": "دليل خدمات التوثيق والشهر العقاري الإلكتروني — التوكيلات الرسمية",
         "authority": "مصلحة الشهر العقاري والتوثيق - وزارة العدل",
-        "original_url": "https://digital.gov.eg/categories/notary-services/power-of-attorney",
+        "original_url": "https://www.khadamatmisr.gov.eg/node/37",
         "publication_date": "2024-05-10",
         "last_updated": "2025-10-05",
         "service_category": "التوثيق والتراخيص",
@@ -53,7 +53,7 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "doc_code": "MOSS-PENSION-2025-V2",
         "title": "دليل برامج الحماية الاجتماعية ومعاش تكافل وكرامة",
         "authority": "وزارة التضامن الاجتماعي",
-        "original_url": "https://www.moss.gov.eg/ar-eg/Pages/program-details-takaful.aspx",
+        "original_url": "https://www.moss.gov.eg/%D8%A7%D9%84%D8%AE%D8%AF%D9%85%D8%A7%D8%AA/%D8%A7%D9%84%D8%AD%D9%85%D8%A7%D9%8A%D8%A9-%D8%A7%D9%84%D8%A7%D8%AC%D8%AA%D9%85%D8%A7%D8%B9%D9%8A%D8%A9/%D8%A8%D8%B1%D9%86%D8%A7%D9%85%D8%AC-%D8%A7%D9%84%D8%AF%D8%B9%D9%85-%D8%A7%D9%84%D9%86%D9%82%D8%AF%D9%8A-%D8%A7%D9%84%D9%85%D8%B4%D8%B1%D9%88%D8%B7-%D8%AA%D9%83%D8%A7%D9%81%D9%84-%D9%88%D9%83%D8%B1%D8%A7%D9%85%D8%A9-%D8%A7%D9%84%D8%A5%D8%AF%D8%A7%D8%B1%D8%A9-%D8%A7%D9%84%D8%B9%D8%A7%D9%85%D8%A9-%D9%84%D9%84%D8%AF%D8%B9%D9%85-%D8%A7%D9%84%D9%86%D9%82%D8%AF%D9%8A/",
         "publication_date": "2024-01-20",
         "last_updated": "2025-11-01",
         "service_category": "المعاشات والدعم",
@@ -66,7 +66,7 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "doc_code": "MOI-PASSPORT-2025-V2",
         "title": "دليل استخراج وتجديد جواز السفر المصري المميكن",
         "authority": "الإدارة العامة للجوازات والهجرة والجنسية",
-        "original_url": "https://moi.gov.eg/passports/services-guide",
+        "original_url": "https://www.moi.gov.eg/passports/home/GetPassport",
         "publication_date": "2024-04-12",
         "last_updated": "2025-07-18",
         "service_category": "الوثائق والسفر",
@@ -221,7 +221,7 @@ SERVICE_CHUNKS_SEED: list[dict[str, Any]] = [
             "انتهاء صلاحية البطاقة الحالية (7 سنوات من تاريخ الإصدار) أو حدوث تغيير في البيانات الأساسية"
         ],
         "fees_text": "حسب فئة الاستمارة المختارة بالسجل المدني أو رسوم الخدمة الإلكترونية عبر بوابة مصر الرقمية.",
-        "processing_time": "من 3 إلى 15 يوم عمل حسب نوع الاستمارة.",
+        "processing_time": "",
         "keywords_ar": "تجديد بطاقة الرقم القومي منتهية تحديث بيانات بطاقه قديمه تغيير المهنة الحالة الاجتماعية",
     },
     # 3. National ID - Lost/Damaged Replacement (بدل فاقد أو تالف لبطاقة الرقم القومي)
@@ -281,7 +281,7 @@ SERVICE_CHUNKS_SEED: list[dict[str, Any]] = [
             "أن تكون شهادة الميلاد مسجلة ومطبوعة مسبقاً في النظام المميكن (لطلبها إلكترونياً)"
         ],
         "fees_text": "تحدد وفق الرسوم الرسمية للسجل المدني أو الماكينات الذكية أو بوابة مصر الرقمية.",
-        "processing_time": "فوري (من السجل المدني والماكينات الذكية) أو 3-5 أيام عمل عبر البريد.",
+        "processing_time": "",
         "keywords_ar": "شهادة ميلاد كمبيوتر مميكنة استخراج شهاده ميلاد مولود رقم قومي",
     },
     # 5. Family Record (استخراج قيد عائلي مميكن)
@@ -313,7 +313,7 @@ SERVICE_CHUNKS_SEED: list[dict[str, Any]] = [
             "أن يكون مقدم الطلب صاحب الشأن أو قريب من الدرجة الأولى"
         ],
         "fees_text": "وفق التعريفة الرسمية لقطاع الأحوال المدنية.",
-        "processing_time": "من يوم إلى 7 أيام عمل حسب استكمال مراجعة قاعدة البيانات.",
+        "processing_time": "",
         "keywords_ar": "قيد عائلي مميكن استخراج قيد عائلى الجيش التجنيد الأسرة",
     },
     # 6. Notary Power of Attorney (عمل توكيل رسمي بالشهر العقاري)
@@ -321,7 +321,7 @@ SERVICE_CHUNKS_SEED: list[dict[str, Any]] = [
         "chunk_id": "CHUNK-NOTARY-POA",
         "doc_code": "MOJ-NOTARY-2025-V1",
         "service_slug": "notary-power-of-attorney",
-        "service_name_ar": "تحرير توكيل رسمي عام أو في القضايا بالشهر العقاري",
+        "service_name_ar": "تحرير توكيل رسمي عام بالشهر العقاري",
         "sub_type": "general",
         "intent_tag": "notary_power_of_attorney",
         "chunk_text": (
@@ -330,21 +330,20 @@ SERVICE_CHUNKS_SEED: list[dict[str, Any]] = [
         ),
         "steps": [
             "حجز موعد مسبق أو تحرير نموذج التوكيل عبر بوابة مصر الرقمية أو تطبيق (أرغب في عمل توكيل) أو التوجه لفرع التوثيق.",
-            "تقديم أصل بطاقة الرقم القومي السارية للموكل وبيانات الوكيل (الاسم، الرقم القومي، المهنة، العنوان، ورقم الكارنيه للمحامي في توكيل القضايا).",
+            "تقديم أصل بطاقة الرقم القومي السارية للموكل وبيانات الوكيل (الاسم، الرقم القومي، المهنة، العنوان).",
             "مراجعة صيغة التوكيل أمام الموثق المختص والتوقيع في دفتر التوثيق.",
             "سداد الرسوم المقررة واستلام أصل التوكيل الموثق."
         ],
         "required_documents": [
             "أصل بطاقة الرقم القومي السارية للموكل (المواطن طالب التوكيل)",
             "بيانات الوكيل كاملة (الاسم الرباعي، الرقم القومي، العنوان، والمهنة)",
-            "صورة كارنيه نقابة المحامين للوكيل (في حالة التوكيل الرسمي العام في القضايا)"
         ],
         "eligibility_criteria": [
             "بلوغ الموكل سن الرشد القانوني (21 عاماً ميلادياً) وأهليته القانونية الكاملة",
             "سريان بطاقة الرقم القومي للموكل وقت التوثيق"
         ],
         "fees_text": "تحدد رسوم التوثيق وفق عدد الموكلين والوكلاء ونوع التوكيل بمكتب الشهر العقاري.",
-        "processing_time": "فوري في نفس يوم الحضور أمام الموثق.",
+        "processing_time": "",
         "keywords_ar": "توكيل شهر عقاري توكيل قضايا محامي توكيل عام توثيق",
     },
     # 7. Social Solidarity Pension - Takaful & Karama (معاش تكافل وكرامة)
@@ -378,7 +377,7 @@ SERVICE_CHUNKS_SEED: list[dict[str, Any]] = [
             "الالتزام بنسبة حضور الأبناء في المدارس (80% على الأقل) والفحص الصحي الدوري"
         ],
         "fees_text": "التقديم مجاني بالكامل داخل الوحدات الاجتماعية التابعة لوزارة التضامن الاجتماعي.",
-        "processing_time": "من 30 إلى 60 يوماً لإتمام البحث الميداني والتحقق من قواعد البيانات الموحدة.",
+        "processing_time": "",
         "keywords_ar": "معاش تكافل وكرامة تضامن اجتماعي دعم نقدي كبار السن ذوي الإعاقة",
     },
     # 8. Passport Issuance/Renewal (استخراج أو تجديد جواز السفر)
@@ -410,7 +409,7 @@ SERVICE_CHUNKS_SEED: list[dict[str, Any]] = [
             "وضوح الموقف التجنيدي للذكور في سن التجنيد"
         ],
         "fees_text": "تحدد وفق الرسوم الرسمية للإدارة العامة للجوازات (عادي أو فوري).",
-        "processing_time": "من 24 ساعة (للخدمة العاجلة) إلى 3-7 أيام عمل.",
+        "processing_time": "",
         "keywords_ar": "جواز سفر باسبور استخراج تجديد جوازات السفر",
     },
     {

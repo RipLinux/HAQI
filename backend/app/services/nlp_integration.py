@@ -42,7 +42,6 @@ EGYPTIAN_DIALECT_MAP: Dict[str, str] = {
     "شهر عقاري": "مصلحة الشهر العقاري والتوثيق",
     "باسبور": "جواز السفر المصري المميكن",
     "جواز سفر": "جواز السفر المصري المميكن",
-    "معاش": "برنامج الدعم النقدي تكافل وكرامة",
     "تكافل وكرامه": "برنامج الدعم النقدي تكافل وكرامة",
     "تكافل وكرامة": "برنامج الدعم النقدي تكافل وكرامة",
 }
@@ -149,6 +148,23 @@ class ArabicNLPService:
         raw = user_query.strip()
         norm = normalize_arabic_text(raw)
 
+        # Ask for one service when both sides of a conjunction name distinct procedures.
+        clauses = re.split(r"\s+و\s*(?=(?:اجدد|تجديد|اطلع|استخراج|اعمل|اصدار|استعلم|الاستعلام|اقدم|اسجل)\b)", norm)
+        if len(clauses) > 1:
+            intents = {
+                self.analyze_query(clause).extracted_intent for clause in clauses
+            } - {"unknown"}
+            if len(intents) > 1:
+                return NLPAnalysisResult(
+                    original_text=raw,
+                    normalized_text=norm,
+                    extracted_intent="unknown",
+                    extracted_intent_ar="أكثر من خدمة",
+                    structured_search_query=norm,
+                    needs_clarification=True,
+                    clarification_question="سؤالك فيه أكتر من خدمة. اكتب خدمة واحدة في كل سؤال عشان أقدر أجيب لك خطواتها ومصدرها.",
+                )
+
         # Check if this is a follow-up answer to a clarification prompt (Slide 16: "تجديد")
         if awaiting_clarification and pending_intent == "national_id_application":
             sub_type = self._detect_nid_subtype(raw, norm)
@@ -189,6 +205,11 @@ class ArabicNLPService:
         is_oos = any(
             normalize_arabic_text(kw) in norm or kw in raw for kw in OUT_OF_SCOPE_KEYWORDS
         )
+
+        asks_to_calculate_pension = "معاش" in norm and any(
+            word in norm for word in ("احسب", "حساب قيمه", "هقبض كام", "هاقبض كام")
+        )
+        is_oos = is_oos or asks_to_calculate_pension
 
         # Intent & Sub-type Classification
         intent = "unknown"
@@ -253,7 +274,7 @@ class ArabicNLPService:
             intent = "birth_certificate"
             intent_ar = "Birth Certificate Issuance (استخراج شهادة ميلاد مميكنة)"
             sector = "قطاع الأحوال المدنية"
-        elif any(w in norm for w in ("قيد عاءلي", "قيد عائلي")):
+        elif re.search(r"\b(?:ال)?قيد (?:ال)?عاءلي\b", norm):
             intent = "family_record"
             intent_ar = "Family Record Issuance (استخراج قيد عائلي مميكن)"
             sector = "قطاع الأحوال المدنية"
@@ -261,7 +282,7 @@ class ArabicNLPService:
             intent = "notary_power_of_attorney"
             intent_ar = "Notary Power of Attorney (توكيل رسمي بالشهر العقاري)"
             sector = "مصلحة الشهر العقاري والتوثيق"
-        elif any(w in norm for w in ("معاش", "تكافل", "كرامه", "تضامن")):
+        elif any(w in norm for w in ("تكافل", "كرامه")):
             intent = "social_pension_support"
             intent_ar = "Social Solidarity Pension (تكافل وكرامة)"
             sector = "وزارة التضامن الاجتماعي"
@@ -285,7 +306,7 @@ class ArabicNLPService:
                 sub_type = last_sub_type
                 used_context = True
         # Focus only matters for follow-ups about the SAME service as the last answer
-        focus = requested_aspect if (used_context or (last_intent and intent == last_intent)) else None
+        focus = requested_aspect if (used_context or requested_aspect == "fees_duration" or intent == last_intent) else None
 
         # Determine if Clarification is needed (Slide 7 Step 4 & Slide 16 Example)
         needs_clarification = False
