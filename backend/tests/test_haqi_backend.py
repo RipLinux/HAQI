@@ -247,6 +247,21 @@ class TestHaqiBackend(unittest.TestCase):
                 "إيه المطلوب عشان أسجل رقم تأميني لأول مرة؟",
                 "NOSI-INSURANCE-NUMBER-REGISTRATION",
             ),
+            (
+                "insurance-periods",
+                "أعرف مدد الاشتراك بالرقم القومي إزاي؟",
+                "NOSI-INSURANCE-PERIODS",
+            ),
+            (
+                "pension-payment-lookup",
+                "عايز أعرف قيمة المعاش اللي نزل",
+                "NOSI-PENSION-PAYMENT-LOOKUP",
+            ),
+            (
+                "pension-payment-channel",
+                "إزاي أنقل المعاش لبنك تاني؟",
+                "NOSI-PENSION-PAYMENT-CHANNEL",
+            ),
         ]
         for slug, question, doc_code in cases:
             with self.subTest(service=slug):

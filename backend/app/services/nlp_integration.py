@@ -83,6 +83,15 @@ INTENT_META: Dict[str, tuple] = {
     "social_pension_support": ("Social Solidarity Pension (تكافل وكرامة)", "وزارة التضامن الاجتماعي"),
     "passport_service": ("Passport Issuance/Renewal (استخراج أو تجديد جواز السفر)", "الإدارة العامة للجوازات والهجرة والجنسية"),
     "employment_certificate": ("إصدار شهادة القيد كعب العمل", "وزارة العمل"),
+    "insurance_periods": (
+        "الاستعلام عن مدد الاشتراك في التأمين الاجتماعي",
+        "الهيئة القومية للتأمين الاجتماعي",
+    ),
+    "pension_payment_lookup": (
+        "الاستعلام عن المعاش المنصرف للقائم بالصرف",
+        "الهيئة القومية للتأمين الاجتماعي",
+    ),
+    "pension_payment_channel": ("طلب تعديل جهة صرف المعاش", "الهيئة القومية للتأمين الاجتماعي"),
     "insurance_number_lookup": ("الاستعلام عن الرقم التأميني", "الهيئة القومية للتأمين الاجتماعي"),
     "insurance_number_registration": ("تسجيل رقم تأميني لأول مرة", "الهيئة القومية للتأمين الاجتماعي"),
 }
@@ -189,6 +198,45 @@ class ArabicNLPService:
 
         if any(phrase in norm for phrase in ("كعب العمل", "كعب عمل", "شهاده قيد للعمل", "شهاده القيد")):
             intent = "employment_certificate"
+            intent_ar, sector = INTENT_META[intent]
+        elif any(
+            normalize_arabic_text(phrase) in norm
+            for phrase in (
+                "مدد الاشتراك",
+                "مدد التأمين",
+                "مدة اشتراكي",
+                "مدتي التأمينية",
+                "مدة تأمينية",
+                "سنين التأمين",
+                "الأجر التأميني",
+            )
+        ):
+            intent = "insurance_periods"
+            intent_ar, sector = INTENT_META[intent]
+        elif any(
+            normalize_arabic_text(phrase) in norm
+            for phrase in (
+                "المعاش المنصرف",
+                "قيمة المعاش",
+                "معاشي كام",
+                "مبلغ المعاش",
+                "المعاش اللي نزل",
+            )
+        ):
+            intent = "pension_payment_lookup"
+            intent_ar, sector = INTENT_META[intent]
+        elif any(
+            normalize_arabic_text(phrase) in norm
+            for phrase in (
+                "تغيير جهة صرف المعاش",
+                "تعديل جهة صرف المعاش",
+                "تغيير مكان صرف المعاش",
+                "تحويل المعاش",
+                "انقل صرف المعاش",
+                "أنقل المعاش",
+            )
+        ):
+            intent = "pension_payment_channel"
             intent_ar, sector = INTENT_META[intent]
         elif any(phrase in norm for phrase in ("رقم تاميني", "رقمي التاميني", "الرقم التاميني")):
             registration = any(

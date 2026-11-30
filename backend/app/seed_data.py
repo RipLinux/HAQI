@@ -114,6 +114,45 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "is_official_verified": True,
         "status": "active",
     },
+    {
+        "doc_code": "NOSI-INSURANCE-PERIODS",
+        "title": "الاستعلام عن مدد الاشتراك في التأمين الاجتماعي",
+        "authority": "الهيئة القومية للتأمين الاجتماعي",
+        "original_url": "https://www.nosi.gov.eg/ar/Services/Pages/Info/GetAllPeriodsInfo.aspx",
+        "publication_date": "",
+        "last_updated": "",
+        "service_category": "التأمينات الاجتماعية",
+        "verification_date": "2026-11-30",
+        "version": "1.0",
+        "is_official_verified": True,
+        "status": "active",
+    },
+    {
+        "doc_code": "NOSI-PENSION-PAYMENT-LOOKUP",
+        "title": "الاستعلام عن المعاش المنصرف للقائم بالصرف",
+        "authority": "الهيئة القومية للتأمين الاجتماعي",
+        "original_url": "https://www.nosi.gov.eg/ar/News/Pages/15-7-2021.aspx",
+        "publication_date": "2021-07-15",
+        "last_updated": "",
+        "service_category": "التأمينات الاجتماعية",
+        "verification_date": "2026-11-30",
+        "version": "1.0",
+        "is_official_verified": True,
+        "status": "active",
+    },
+    {
+        "doc_code": "NOSI-PENSION-PAYMENT-CHANNEL",
+        "title": "طلب تعديل جهة صرف المعاش",
+        "authority": "الهيئة القومية للتأمين الاجتماعي",
+        "original_url": "https://www.nosi.gov.eg/ar/Services/Pages/Info/%D8%B7%D9%84%D8%A8-%D8%AA%D8%B9%D8%AF%D9%8A%D9%84-%D8%AC%D9%87%D8%A9-%D8%B5%D8%B1%D9%81-%D8%A7%D9%84%D9%85%D8%B9%D8%A7%D8%B4.aspx",
+        "publication_date": "",
+        "last_updated": "",
+        "service_category": "التأمينات الاجتماعية",
+        "verification_date": "2026-11-30",
+        "version": "1.0",
+        "is_official_verified": True,
+        "status": "active",
+    },
 ]
 
 
@@ -441,5 +480,67 @@ SERVICE_CHUNKS_SEED: list[dict[str, Any]] = [
         "fees_text": "",
         "processing_time": "",
         "keywords_ar": "تسجيل رقم تأميني اول مرة استخراج رقم تأميني جديد مفيش رقم تأميني",
+    },
+    {
+        "chunk_id": "CHUNK-NOSI-INSURANCE-PERIODS",
+        "doc_code": "NOSI-INSURANCE-PERIODS",
+        "service_slug": "insurance-periods",
+        "service_name_ar": "الاستعلام عن مدد الاشتراك في التأمين الاجتماعي",
+        "sub_type": "general",
+        "intent_tag": "insurance_periods",
+        "chunk_text": "الخدمة تعرض مدد الاشتراك في التأمين الاجتماعي والأجور المسجلة لكل مدة.",
+        "steps": [
+            "افتح صفحة الخدمة على موقع الهيئة.",
+            "اتبع رابط الاستعلام في الصفحة لعرض مدد الاشتراك والأجور على موقع الهيئة.",
+        ],
+        "required_documents": [],
+        "eligibility_criteria": [],
+        "fees_text": "",
+        "processing_time": "",
+        "keywords_ar": "مدد الاشتراك مدد التأمين مدة اشتراكي مدتي التأمينية مدة تأمينية سنين التأمين الأجر "
+        "التأميني",
+    },
+    {
+        "chunk_id": "CHUNK-NOSI-PENSION-PAYMENT-LOOKUP",
+        "doc_code": "NOSI-PENSION-PAYMENT-LOOKUP",
+        "service_slug": "pension-payment-lookup",
+        "service_name_ar": "الاستعلام عن المعاش المنصرف للقائم بالصرف",
+        "sub_type": "general",
+        "intent_tag": "pension_payment_lookup",
+        "chunk_text": "القائم بالصرف يقدر يستعلم عن المعاش المنصرف من خلال خدمات التأمين الاجتماعي على بوابة "
+        "مصر الرقمية.",
+        "steps": [
+            "افتح بوابة مصر الرقمية (digital.gov.eg).",
+            "من خدمات التأمين الاجتماعي اختر الاستعلام عن المعاش المنصرف للقائم بالصرف واتبع تعليمات "
+            "البوابة.",
+        ],
+        "required_documents": [],
+        "eligibility_criteria": [],
+        "fees_text": "",
+        "processing_time": "",
+        "keywords_ar": "المعاش المنصرف قيمة المعاش معاشي كام مبلغ المعاش المعاش اللي نزل",
+    },
+    {
+        "chunk_id": "CHUNK-NOSI-PENSION-PAYMENT-CHANNEL",
+        "doc_code": "NOSI-PENSION-PAYMENT-CHANNEL",
+        "service_slug": "pension-payment-channel",
+        "service_name_ar": "طلب تعديل جهة صرف المعاش",
+        "sub_type": "general",
+        "intent_tag": "pension_payment_channel",
+        "chunk_text": "صاحب المعاش أو المستحق عنه يقدر يطلب تغيير جهة صرف المعاش من المنطقة التأمينية. "
+        "المستندات بتختلف حسب جهة الصرف الحالية والجديدة.",
+        "steps": [
+            "توجّه للمنطقة التأمينية وقدّم طلب تغيير جهة صرف المعاش على النموذج المخصص.",
+            "لو الصرف الحالي من بنك، أرفق موافقته على إيقاف الصرف. ولو هتنقل الصرف لبنك، أرفق موافقة "
+            "البنك على التحويل.",
+            "لو التحويل لكارت ميزة، أرفق صورة الكارت. ولو التحويل لحساب فضي معاشات في البريد، أرفق "
+            "خطابًا من البريد فيه رقم الحساب.",
+        ],
+        "required_documents": [],
+        "eligibility_criteria": [],
+        "fees_text": "",
+        "processing_time": "",
+        "keywords_ar": "تغيير جهة صرف المعاش تعديل جهة صرف المعاش تغيير مكان صرف المعاش تحويل المعاش انقل صرف "
+        "المعاش أنقل المعاش",
     },
 ]
