@@ -15,14 +15,18 @@ try:
         DateTime,
         Float,
         ForeignKey,
+        Index,
         Integer,
         String,
         Text,
     )
+    from pgvector.sqlalchemy import Vector
     from sqlalchemy.orm import declarative_base, relationship
 
     SQLALCHEMY_AVAILABLE = True
     Base = declarative_base()
+
+    EMBEDDING_DIMENSION = 384  # provisional until the final embedding model is chosen
 
     class OfficialDocumentORM(Base):
         """Slide 13: Metadata Schema (حقول البيانات الوصفية الثمانية)."""
@@ -51,6 +55,14 @@ try:
         """Indexed official procedural chunks linked to an OfficialDocumentORM."""
 
         __tablename__ = "service_chunks"
+        __table_args__ = (
+            Index(
+                "ix_service_chunks_embedding_hnsw",
+                "embedding",
+                postgresql_using="hnsw",
+                postgresql_ops={"embedding": "vector_cosine_ops"},
+            ),
+        )
 
         id = Column(Integer, primary_key=True, index=True)
         chunk_id = Column(String(64), unique=True, nullable=False, index=True)
@@ -68,6 +80,9 @@ try:
         fees_text = Column(String(500), default="")
         processing_time = Column(String(255), default="")
         keywords_ar = Column(Text, default="")
+        # Embedding storage for vector search (nullable: existing rows have none yet).
+        embedding = Column(Vector(EMBEDDING_DIMENSION), nullable=True)
+        embedding_model = Column(String(100), nullable=True)
         created_at = Column(DateTime, default=datetime.utcnow)
 
         document = relationship("OfficialDocumentORM", back_populates="chunks")
