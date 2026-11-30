@@ -281,3 +281,8 @@ body,
   .chat-head { flex-wrap: wrap; gap: 8px; padding-inline: 12px; }
   .detail-layout, .source-register { grid-template-columns: minmax(0, 1fr); }
 }
+.detail-heading .outline-btn[aria-pressed="true"] {
+  background: #e7f3ef;
+  border-color: #00827d;
+  color: #005c56;
+}

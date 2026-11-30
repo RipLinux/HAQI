@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import { getServiceDetails } from "../services/api";
+import { useSavedServices } from "../utils/savedServices";
 import type { ApiProcedure } from "../types/api";
 
 const subtypeNames: Record<string, string> = {
@@ -15,6 +16,8 @@ const subtypeNames: Record<string, string> = {
 function ServiceDetail() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
+  const { savedServices, toggleSavedService } = useSavedServices();
+  const [saveError, setSaveError] = useState(false);
 
   const [procedures, setProcedures] = useState<ApiProcedure[]>([]);
   const [checklist, setChecklist] = useState<{ chunkId: string; indices: number[] }>();
@@ -134,10 +137,20 @@ function ServiceDetail() {
             <Badge kind="warning">المعلومات تحتاج إلى مراجعة المصدر الرسمي</Badge>
           )}
           <div className="tool-links">
+            <button
+              type="button"
+              className="outline-btn"
+              aria-pressed={savedServices.includes(procedure.service_slug)}
+              onClick={() => setSaveError(!toggleSavedService(procedure.service_slug))}
+            >
+              حفظ الخدمة
+            </button>
+            <Link to="/services?saved=1">خدماتي المحفوظة</Link>
             <button type="button" className="outline-btn" onClick={() => copyProcedureLink(procedure.chunk_id)}>
               نسخ رابط الإجراء
             </button>
           </div>
+          {saveError && <p role="alert">المتصفح منع حفظ الخدمة على الجهاز.</p>}
           {shareStatus?.chunkId === procedure.chunk_id && (
             shareStatus.copied
               ? <p role="status">تم نسخ رابط الإجراء.</p>
