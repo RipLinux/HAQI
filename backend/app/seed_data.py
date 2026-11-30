@@ -75,6 +75,45 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "is_official_verified": True,
         "status": "active",
     },
+    {
+        "doc_code": "MOL-EMPLOYMENT-CERTIFICATE-2026",
+        "title": "إطلاق خدمة كعب العمل الإلكترونية على منصة مصر الرقمية",
+        "authority": "وزارة العمل ووزارة الاتصالات وتكنولوجيا المعلومات",
+        "original_url": "https://mcit.gov.eg/ar/Media_Center/Press_Room/Press_Releases/100171",
+        "publication_date": "2026-05-06",
+        "last_updated": "",
+        "service_category": "العمل والتوظيف",
+        "verification_date": "2026-11-30",
+        "version": "1.0",
+        "is_official_verified": True,
+        "status": "active",
+    },
+    {
+        "doc_code": "NOSI-INSURANCE-NUMBER-LOOKUP",
+        "title": "الاستعلام عن الرقم التأميني بالرقم القومي",
+        "authority": "الهيئة القومية للتأمين الاجتماعي",
+        "original_url": "https://www.nosi.gov.eg/ar/Services/Pages/Info/GetInsuredDetails.aspx",
+        "publication_date": "",
+        "last_updated": "",
+        "service_category": "التأمينات الاجتماعية",
+        "verification_date": "2026-11-30",
+        "version": "1.0",
+        "is_official_verified": True,
+        "status": "active",
+    },
+    {
+        "doc_code": "NOSI-INSURANCE-NUMBER-REGISTRATION",
+        "title": "تسجيل رقم تأميني",
+        "authority": "الهيئة القومية للتأمين الاجتماعي",
+        "original_url": "https://www.nosi.gov.eg/ar/Services/Pages/Info/تسجيل-رقم-تأمينى.aspx",
+        "publication_date": "",
+        "last_updated": "",
+        "service_category": "التأمينات الاجتماعية",
+        "verification_date": "2026-11-30",
+        "version": "1.0",
+        "is_official_verified": True,
+        "status": "active",
+    },
 ]
 
 
@@ -334,5 +373,73 @@ SERVICE_CHUNKS_SEED: list[dict[str, Any]] = [
         "fees_text": "تحدد وفق الرسوم الرسمية للإدارة العامة للجوازات (عادي أو فوري).",
         "processing_time": "من 24 ساعة (للخدمة العاجلة) إلى 3-7 أيام عمل.",
         "keywords_ar": "جواز سفر باسبور استخراج تجديد جوازات السفر",
+    },
+    {
+        "chunk_id": "CHUNK-MOL-EMPLOYMENT-CERTIFICATE-ONLINE",
+        "doc_code": "MOL-EMPLOYMENT-CERTIFICATE-2026",
+        "service_slug": "employment-certificate",
+        "service_name_ar": "إصدار شهادة القيد (كعب العمل)",
+        "sub_type": "general",
+        "intent_tag": "employment_certificate",
+        "chunk_text": (
+            "إصدار شهادة القيد الإلكترونية، المعروفة بكعب العمل، للتقديم إلى جهات العمل. "
+            "الخدمة متاحة على مصر الرقمية ضمن خدمات وزارة العمل، ويتم التحقق من البيانات إلكترونيًا."
+        ),
+        "steps": [
+            "افتح منصة مصر الرقمية وسجّل الدخول بحسابك الشخصي.",
+            "من قائمة خدمات وزارة العمل اختر إصدار شهادة قيد.",
+            "راجع المتطلبات التي تعرضها المنصة لحالتك، ثم استكمل الخطوات وأرسل الطلب.",
+        ],
+        "required_documents": [],
+        "eligibility_criteria": [],
+        "fees_text": "الخدمة الإلكترونية مجانية وفقًا للإعلان الرسمي.",
+        "processing_time": "",
+        "keywords_ar": "كعب العمل كعب عمل شهادة قيد شهادة القيد وظيفة وزارة العمل",
+    },
+    {
+        "chunk_id": "CHUNK-NOSI-INSURANCE-NUMBER-LOOKUP",
+        "doc_code": "NOSI-INSURANCE-NUMBER-LOOKUP",
+        "service_slug": "insurance-number-lookup",
+        "service_name_ar": "الاستعلام عن الرقم التأميني",
+        "sub_type": "general",
+        "intent_tag": "insurance_number_lookup",
+        "chunk_text": (
+            "خدمة الهيئة القومية للتأمين الاجتماعي للاستعلام عن الرقم التأميني بالرقم القومي. "
+            "يُدخل المستعلم رقمه القومي والاسم الأول للأم على موقع الهيئة."
+        ),
+        "steps": [
+            "افتح صفحة الاستعلام على موقع الهيئة القومية للتأمين الاجتماعي وابدأ الخدمة.",
+            "أدخل الرقم القومي والاسم الأول للأم على موقع الهيئة فقط.",
+            "أكمل التحقق في نموذج الهيئة وأرسل الطلب لعرض بيانات الرقم التأميني.",
+        ],
+        "required_documents": [],
+        "eligibility_criteria": [],
+        "fees_text": "",
+        "processing_time": "",
+        "keywords_ar": "الاستعلام الرقم التأميني معرفة رقمي التاميني أجيب الرقم التأميني",
+    },
+    {
+        "chunk_id": "CHUNK-NOSI-INSURANCE-NUMBER-REGISTRATION",
+        "doc_code": "NOSI-INSURANCE-NUMBER-REGISTRATION",
+        "service_slug": "insurance-number-registration",
+        "service_name_ar": "تسجيل رقم تأميني لأول مرة",
+        "sub_type": "general",
+        "intent_tag": "insurance_number_registration",
+        "chunk_text": (
+            "تسجيل رقم تأميني عند عدم العثور على رقم للمواطن بعد الاستعلام. "
+            "تستقبل مكاتب التأمينات أصل شهادة الميلاد المميكنة للاطلاع وصورة منها للتسجيل."
+        ),
+        "steps": [
+            "استعلم عن رقمك التأميني على موقع الهيئة القومية للتأمين الاجتماعي أو عبر الرقم 16217.",
+            "لو الاستعلام ما أظهرش رقم، توجّه لأقرب مكتب تأمينات بأصل شهادة الميلاد المميكنة وصورة منها.",
+        ],
+        "required_documents": [
+            "أصل شهادة الميلاد المميكنة للاطلاع",
+            "صورة ضوئية من شهادة الميلاد المميكنة للتسجيل",
+        ],
+        "eligibility_criteria": ["عدم ظهور رقم تأميني موجود بعد الاستعلام."],
+        "fees_text": "",
+        "processing_time": "",
+        "keywords_ar": "تسجيل رقم تأميني اول مرة استخراج رقم تأميني جديد مفيش رقم تأميني",
     },
 ]

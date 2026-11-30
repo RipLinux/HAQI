@@ -23,7 +23,12 @@ export default function FirstJob() {
           </div>
           <p>تاريخ الإعلان الرسمي ٦ مايو ٢٠٢٦.</p>
         </article>
-        <div className="tool-links"><Link to="/services">دليل الخدمات</Link></div>
+        <div className="tool-links">
+          <Link to="/services/employment-certificate">تفاصيل كعب العمل</Link>
+          <Link to="/services/insurance-number-lookup">الاستعلام عن الرقم التأميني</Link>
+          <Link to="/services/insurance-number-registration">تسجيل رقم تأميني لأول مرة</Link>
+          <Link to="/services">دليل الخدمات</Link>
+        </div>
       </main>
     </Shell>
   );

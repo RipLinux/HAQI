@@ -95,7 +95,16 @@ export default function DocumentCheck({ journey = false }: { journey?: boolean }
                   )}
                 </section>
               )}
-              {selected && (
+              {selected && selected.required_documents.length === 0 && (
+                <section className="result-box">
+                  <h2>راجعي متطلبات الإجراء</h2>
+                  <p>مفيش قائمة ورق موثّقة للفحص هنا. راجعي متطلبات الإجراء عند الجهة الرسمية.</p>
+                  {/^https?:\/\//i.test(selected.source_url) && (
+                    <a className="outline-btn" href={selected.source_url} target="_blank" rel="noreferrer">افتحي المصدر الرسمي</a>
+                  )}
+                </section>
+              )}
+              {selected && selected.required_documents.length > 0 && (
                 <EligibilityForm
                   key={selected.chunk_id}
                   service={selected}

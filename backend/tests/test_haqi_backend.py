@@ -234,6 +234,38 @@ class TestHaqiBackend(unittest.TestCase):
         self.assertEqual(result["missing_documents"], [procedure["required_documents"][1]])
         self.assertEqual(result["readiness_percentage"], 50)
 
+    def test_work_and_insurance_services_use_their_own_official_sources(self):
+        cases = [
+            ("employment-certificate", "إزاي أطلع كعب العمل؟", "MOL-EMPLOYMENT-CERTIFICATE-2026"),
+            (
+                "insurance-number-lookup",
+                "أعرف الرقم التأميني بالرقم القومي إزاي؟",
+                "NOSI-INSURANCE-NUMBER-LOOKUP",
+            ),
+            (
+                "insurance-number-registration",
+                "إيه المطلوب عشان أسجل رقم تأميني لأول مرة؟",
+                "NOSI-INSURANCE-NUMBER-REGISTRATION",
+            ),
+        ]
+        for slug, question, doc_code in cases:
+            with self.subTest(service=slug):
+                detail = self.client.get(f"/api/v1/services/{slug}")
+                self.assertEqual(detail.status_code, 200)
+                self.assertEqual(detail.json()["procedures"][0]["doc_code"], doc_code)
+                chat = self.client.post("/api/v1/chat", json={"question": question})
+                self.assertEqual(chat.status_code, 200)
+                result = chat.json()
+                self.assertEqual(result["decision_type"], "answered", result["answer"])
+                self.assertEqual(result["citations"][0]["doc_code"], doc_code)
+
+        check = self.client.post(
+            "/api/v1/services/insurance-number-registration/check-eligibility",
+            json={"sub_type": "general", "available_documents": ["أصل شهادة الميلاد المميكنة للاطلاع"]},
+        )
+        self.assertEqual(check.status_code, 200)
+        self.assertEqual(check.json()["readiness_percentage"], 50)
+
     def test_09_metadata_registry_and_session_deletion(self):
         docs_res = self.client.get("/api/v1/documents")
         self.assertEqual(docs_res.status_code, 200)

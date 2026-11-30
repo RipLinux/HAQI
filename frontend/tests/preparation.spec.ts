@@ -41,3 +41,18 @@ test("links the first-job guide to the official application and announcement", a
   await expect(page.getByRole("link", { name: "افتحي مصر الرقمية" })).toHaveAttribute("href", "https://digital.gov.eg/");
   await expect(page.getByRole("link", { name: "إعلان وزارة الاتصالات" })).toHaveAttribute("href", /mcit\.gov\.eg/);
 });
+
+test("shows the official source when an online procedure has no verified checklist", async ({ page }) => {
+  await page.route("**/api/v1/services", (route) => route.fulfill({ json: { services: [{
+    service_slug: "insurance-number-lookup",
+    service_name_ar: "الاستعلام عن الرقم التأميني",
+    chunk_id: "CHUNK-NOSI-INSURANCE-NUMBER-LOOKUP",
+    sub_type: "general",
+    required_documents: [],
+    source_url: "https://www.nosi.gov.eg/ar/Services/Pages/Info/GetInsuredDetails.aspx",
+  }] } }));
+  await page.goto("/document-check?service=insurance-number-lookup&procedure=general");
+  await expect(page.getByRole("heading", { name: "راجعي متطلبات الإجراء" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "افتحي المصدر الرسمي" })).toHaveAttribute("href", /nosi\.gov\.eg/);
+  await expect(page.getByRole("button", { name: "راجعي الجاهزية" })).toHaveCount(0);
+});
