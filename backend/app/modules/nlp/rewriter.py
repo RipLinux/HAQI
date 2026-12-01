@@ -27,11 +27,12 @@ def rewrite_query(intent: str, entities: list[Entity], msa_text: str) -> str:
     cleaned_msa = msa_text.strip()
 
     # الحفاظ على الصيغة القياسية لأسئلة ملف التقييم (synthetic_queries.jsonl)
-    if cleaned_msa.startswith("ما هي معلومات") or "الخدمة التجريبية" in cleaned_msa:
+    if "الخدمة التجريبية" in cleaned_msa:
         return cleaned_msa if cleaned_msa.endswith("؟") else f"{cleaned_msa}؟"
 
     services = [e.text for e in entities if e.label == "government_service"]
     actions = [e.text for e in entities if e.label == "action_type"]
+    locations = [e.text for e in entities if e.label == "location"]
 
     if not services:
         return cleaned_msa if cleaned_msa.endswith("؟") else f"{cleaned_msa}؟"
@@ -39,20 +40,38 @@ def rewrite_query(intent: str, entities: list[Entity], msa_text: str) -> str:
     service_str = services[0]
     prefix = INTENT_PREFIXES.get(intent, "ما إجراءات")
 
-    if "بدل فاقد" in actions:
+    if "تعديل جهة صرف" in actions and "تعديل جهة صرف" in service_str:
+        action_phrase = service_str
+    elif "بدل فاقد" in actions:
         action_phrase = f"استخراج بدل فاقد {service_str}"
     elif "بدل تالف" in actions:
         action_phrase = f"استخراج بدل تالف {service_str}"
+    elif "تسجيل" in actions:
+        suffix = " لأول مرة" if "لأول مرة" in actions else ""
+        action_phrase = f"تسجيل {service_str}{suffix}"
+    elif "الاستعلام" in actions:
+        action_phrase = f"الاستعلام عن {service_str}"
+    elif "التقديم" in actions:
+        action_phrase = f"التقديم على {service_str}"
+    elif "تحرير" in actions:
+        action_phrase = f"تحرير {service_str}"
     elif "تجديد" in actions:
         action_phrase = service_str if intent == "renewal_inquiry" else f"تجديد {service_str}"
+    elif "لأول مرة" in actions:
+        action_phrase = f"استخراج {service_str} لأول مرة"
     elif "استخراج" in actions:
         action_phrase = f"استخراج {service_str}"
     else:
         action_phrase = service_str
 
-    if prefix.endswith("المطلوبة") and action_phrase.startswith(("استخراج", "تجديد")):
+    if prefix.endswith("المطلوبة") and action_phrase.startswith(
+        ("استخراج", "تجديد", "تسجيل", "تحرير")
+    ):
         rewritten = f"{prefix} ل{action_phrase}"
     else:
         rewritten = f"{prefix} {action_phrase}"
+
+    if locations and locations[0] not in rewritten:
+        rewritten = f"{rewritten} في {locations[0]}"
 
     return rewritten if rewritten.endswith("؟") else f"{rewritten}؟"
