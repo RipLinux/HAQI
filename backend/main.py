@@ -6,8 +6,9 @@ Lead Developer: Maha — Backend, Database & Evaluation
 
 
 import os
+import secrets
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
@@ -30,6 +31,15 @@ from app.services.evidence_validator import evidence_validator
 from app.services.nlp_integration import nlp_service, normalize_arabic_text
 from app.services.rag_service import rag_service
 from app.services.retrieval_integration import retrieval_service
+
+def require_admin(x_admin_key: str | None = Header(default=None)) -> None:
+    """Protects admin routes with the ADMIN_API_KEY environment variable (header X-Admin-Key)."""
+    expected = os.getenv("ADMIN_API_KEY")
+    if not expected:
+        raise HTTPException(status_code=503, detail="Admin API disabled: ADMIN_API_KEY is not set")
+    if not x_admin_key or not secrets.compare_digest(x_admin_key.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Invalid or missing admin key")
+
 
 app = FastAPI(
     title="Haqi Egypt Service Guide - Backend API",
@@ -270,6 +280,7 @@ def list_official_documents(category: str | None = None):
     "/api/v1/documents",
     response_model=DocumentMetadataSchema,
     tags=["Knowledge Base & Metadata Registry"],
+    dependencies=[Depends(require_admin)],
 )
 def register_official_document(doc: CreateDocumentRequest):
     """Registers or updates an official document in the Metadata Registry."""
@@ -315,14 +326,22 @@ def validate_evidence_endpoint(request: StandaloneValidationRequest):
     }
 
 
-@app.get("/api/v1/contradictions", tags=["Evidence Validation & Safety"])
+@app.get(
+    "/api/v1/contradictions",
+    tags=["Evidence Validation & Safety"],
+    dependencies=[Depends(require_admin)],
+)
 def list_contradictions():
     """Lists source contradictions flagged for human review (Slide 8 Item 10, Slide 12, Slide 19)."""
     flags = db_manager.list_contradiction_flags()
     return {"status": "success", "count": len(flags), "contradiction_flags": flags}
 
 
-@app.post("/api/v1/contradictions/{flag_id}/resolve", tags=["Evidence Validation & Safety"])
+@app.post(
+    "/api/v1/contradictions/{flag_id}/resolve",
+    tags=["Evidence Validation & Safety"],
+    dependencies=[Depends(require_admin)],
+)
 def resolve_contradiction(flag_id: int, request: ContradictionResolveRequest):
     resolved = db_manager.resolve_contradiction_flag(
         flag_id=flag_id,
@@ -347,6 +366,7 @@ def submit_user_feedback(request: FeedbackRequest):
     "/api/v1/evaluation/run",
     response_model=EvaluationMetricsSummary,
     tags=["Evaluation & Monitoring"],
+    dependencies=[Depends(require_admin)],
 )
 def run_benchmark_evaluation():
     """Runs the HAQI Benchmark Dataset and computes Retrieval, Quality, Safety & Latency metrics."""
@@ -357,6 +377,7 @@ def run_benchmark_evaluation():
     "/api/v1/evaluation/report",
     response_model=EvaluationMetricsSummary,
     tags=["Evaluation & Monitoring"],
+    dependencies=[Depends(require_admin)],
 )
 def get_latest_evaluation_report():
     """Returns the most recent benchmark evaluation report (runs benchmark if none exists yet)."""

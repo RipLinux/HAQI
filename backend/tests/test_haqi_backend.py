@@ -15,6 +15,7 @@ Tests:
 11. Benchmark Evaluation Engine & Metrics Verification (Slide 18)
 """
 
+import os
 import unittest
 from unittest.mock import patch
 
@@ -28,7 +29,8 @@ from main import app
 class TestHaqiBackend(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.client = TestClient(app)
+        os.environ["ADMIN_API_KEY"] = "test-admin-key"
+        cls.client = TestClient(app, headers={"X-Admin-Key": "test-admin-key"})
 
     def test_01_root_and_health_endpoints(self):
         res = self.client.get("/")
