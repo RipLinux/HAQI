@@ -18,9 +18,13 @@ frontend prototype remains separate and uses simulated responses.
 The active `/api/v1/chat` request follows this path:
 
 1. The service resolves the conversation session and logs the user message.
-2. `nlp_service.analyze_query` processes the question and session context.
-3. `retrieval_service.retrieve_and_rerank` returns ranked legacy retrieval
-   records (up to three candidates).
+2. `nlp_service.analyze_query` runs the Arabic NLP pipeline, maps its output to
+   the legacy service taxonomy, and applies session context without changing
+   the `NLPAnalysisResult` response contract.
+3. If clarification or a legal/out-of-scope guardrail applies, retrieval is
+   skipped. Otherwise,
+   `retrieval_service.retrieve_and_rerank` scores the original question together
+   with the pipeline's rewritten query and returns up to three legacy records.
 4. The legacy evidence validator checks source identity, relevance, freshness,
    and contradictions. It requests clarification or abstains when evidence is
    insufficient.

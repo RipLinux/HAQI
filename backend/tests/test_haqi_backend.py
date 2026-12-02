@@ -29,8 +29,17 @@ from main import app
 class TestHaqiBackend(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls._previous_admin_api_key = os.environ.get("ADMIN_API_KEY")
         os.environ["ADMIN_API_KEY"] = "test-admin-key"
         cls.client = TestClient(app, headers={"X-Admin-Key": "test-admin-key"})
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._previous_admin_api_key is None:
+            os.environ.pop("ADMIN_API_KEY", None)
+        else:
+            os.environ["ADMIN_API_KEY"] = cls._previous_admin_api_key
+        cls.client.close()
 
     def test_01_root_and_health_endpoints(self):
         res = self.client.get("/")

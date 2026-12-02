@@ -290,7 +290,11 @@ def register_official_document(doc: CreateDocumentRequest):
 # ============================================================================
 # 6. Evidence Validation, Safe Abstention & Contradiction Review (Slide 12 & 19)
 # ============================================================================
-@app.post("/api/v1/validate", tags=["Evidence Validation & Safety"])
+@app.post(
+    "/api/v1/validate",
+    tags=["Evidence Validation & Safety"],
+    dependencies=[Depends(require_admin)],
+)
 def validate_evidence_endpoint(request: StandaloneValidationRequest):
     """Standalone endpoint to test Evidence Validation & Safe Abstention on any query/answer pair."""
     nlp_res = nlp_service.analyze_query(request.question)

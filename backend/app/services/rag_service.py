@@ -71,10 +71,19 @@ class RAGOrchestratorService:
         # 3 & 4. Hybrid Retrieval & Reranking
         t_ret_start = time.perf_counter()
 
-        retrieved_chunks = retrieval_service.retrieve_and_rerank(
-            nlp_result=nlp_result,
-            service_category_filter=request.service_category,
-            top_k=3,
+        skip_retrieval = (
+            nlp_result.needs_clarification
+            or nlp_result.is_legal_opinion_request
+            or nlp_result.is_out_of_scope
+        )
+        retrieved_chunks = (
+            []
+            if skip_retrieval
+            else retrieval_service.retrieve_and_rerank(
+                nlp_result=nlp_result,
+                service_category_filter=request.service_category,
+                top_k=3,
+            )
         )
 
         retrieval_time_ms = round(

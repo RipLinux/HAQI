@@ -182,6 +182,94 @@ def test_chat_endpoint_returns_grounded_llm_answer_and_compatible_citation(
     assert citation["relevance_score"] == chunk["rerank_score"]
 
 
+def test_clarification_does_not_run_retrieval(
+    active_rag,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, _ = active_rag
+    clarification = NLPAnalysisResult(
+        original_text="بطاقة الرقم القومي",
+        normalized_text="بطاقة الرقم القومي",
+        extracted_intent="national_id_application",
+        extracted_intent_ar="National ID service",
+        structured_search_query="إجراءات بطاقة الرقم القومي",
+        needs_clarification=True,
+        clarification_question="هل تريد استخراجها لأول مرة أم تجديدها؟",
+        clarification_options=["أول مرة", "تجديد", "بدل فاقد"],
+    )
+    monkeypatch.setattr(
+        rag_service_module.nlp_service,
+        "analyze_query",
+        lambda **kwargs: clarification,
+    )
+    monkeypatch.setattr(
+        rag_service_module.retrieval_service,
+        "retrieve_and_rerank",
+        lambda **kwargs: pytest.fail("retrieval must be skipped for clarification"),
+    )
+    monkeypatch.setattr(
+        rag_service_module.evidence_validator,
+        "validate_evidence",
+        lambda **kwargs: EvidenceValidationReport(
+            is_sufficient=False,
+            decision_path="path_2_clarification",
+            source_identity_verified=True,
+            relevance_passed=True,
+            max_relevance_score=0.75,
+            grounding_score=1.0,
+            freshness_status="verified_up_to_date",
+        ),
+    )
+
+    response = service.process_citizen_query(ChatRequest(question="بطاقة الرقم القومي"))
+
+    assert response.decision_type == "clarification_needed"
+    assert response.clarification_question == clarification.clarification_question
+
+
+def test_legal_guardrail_does_not_run_retrieval(
+    active_rag,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, _, _ = active_rag
+    legal_request = NLPAnalysisResult(
+        original_text="عايز ارفع قضية",
+        normalized_text="عايز ارفع قضية",
+        extracted_intent="unknown",
+        extracted_intent_ar="غير محدد",
+        structured_search_query="عايز ارفع قضية",
+        is_legal_opinion_request=True,
+    )
+    monkeypatch.setattr(
+        rag_service_module.nlp_service,
+        "analyze_query",
+        lambda **kwargs: legal_request,
+    )
+    monkeypatch.setattr(
+        rag_service_module.retrieval_service,
+        "retrieve_and_rerank",
+        lambda **kwargs: pytest.fail("retrieval must be skipped for guardrail abstention"),
+    )
+    monkeypatch.setattr(
+        rag_service_module.evidence_validator,
+        "validate_evidence",
+        lambda **kwargs: EvidenceValidationReport(
+            is_sufficient=False,
+            decision_path="path_2_safe_abstention",
+            source_identity_verified=False,
+            relevance_passed=False,
+            max_relevance_score=0.0,
+            grounding_score=0.0,
+            freshness_status="not_applicable",
+            abstention_reason="امتناع آمن",
+        ),
+    )
+
+    response = service.process_citizen_query(ChatRequest(question="عايز ارفع قضية"))
+
+    assert response.decision_type == "safe_abstention"
+
+
 def test_provider_exception_returns_deterministic_legacy_answer(
     active_rag,
     monkeypatch: pytest.MonkeyPatch,
