@@ -4,13 +4,12 @@ WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    HF_HOME=/app/models/huggingface
+    FASTEMBED_CACHE_PATH=/app/models/fastembed
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir "sentence-transformers>=3.0,<4" \
-    && python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('intfloat/multilingual-e5-small')"
+    && pip install --no-cache-dir "fastembed>=0.4,<1" \
+    && python -c "from fastembed import TextEmbedding; list(TextEmbedding('intfloat/multilingual-e5-small', cache_dir='/app/models/fastembed').embed(['query: test']))"
 
 COPY . .
 

@@ -162,9 +162,9 @@ INTENT_ROUTING_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
     "driving_license": {
-        "authority_ids": ("moi", "khadamatmisr", "cairo_gov"),
+        "authority_ids": ("moi", "khadamatmisr", "cairo", "cairo_gov"),
         "domains": ("moi.gov.eg", "traffic.moi.gov.eg", "khadamatmisr.gov.eg", "cairo.gov.eg", "digital.gov.eg"),
-        "authority_hints": ("المرور", "رخصة القيادة", "الداخلية", "محافظة القاهرة", "خدمات مصر", "moi", "khadamatmisr", "cairo_gov"),
+        "authority_hints": ("المرور", "رخصة القيادة", "الداخلية", "محافظة القاهرة", "خدمات مصر", "moi", "khadamatmisr", "cairo", "cairo_gov"),
         "required_topic_terms": (
             "driving_license",
             "رخصة قيادة",
