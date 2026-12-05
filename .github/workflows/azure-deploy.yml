@@ -1,0 +1,63 @@
+# HAQI — Manual OIDC Azure Deployment Workflow (Approval-Gated)
+# Triggered ONLY manually via workflow_dispatch after Azure resources and OIDC federated credentials are approved.
+# Uses GitHub OIDC (zero long-lived Azure passwords or client secrets).
+
+name: Azure Deploy (Manual OIDC)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment (demo | staging)"
+        required: true
+        default: "demo"
+        type: choice
+        options:
+          - demo
+          - staging
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy-backend-and-frontend:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Azure Login via GitHub OIDC (no static secrets)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push backend image to ACR
+        run: |
+          az acr build \
+            --registry "${{ vars.AZURE_ACR_NAME }}" \
+            --image "haqi-backend:${{ github.sha }}" \
+            --file backend/Dockerfile \
+            backend
+
+      - name: Update Azure Container App revision
+        run: |
+          az containerapp update \
+            --name "${{ vars.AZURE_CONTAINER_APP_NAME }}" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --image "${{ vars.AZURE_ACR_NAME }}.azurecr.io/haqi-backend:${{ github.sha }}"
+
+      - name: Build frontend production bundle
+        working-directory: frontend
+        env:
+          VITE_API_URL: ${{ vars.HAQI_BACKEND_API_URL }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Verify backend readiness endpoint
+        run: |
+          curl -fsS "${{ vars.HAQI_BACKEND_API_URL }}/ready"

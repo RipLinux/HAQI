@@ -6,8 +6,8 @@
 - **Workspace:** `D:\my-files\Courses\DEPI,AMIT,Microsoft Machine Learning Course\final-project\HAQI`
 - **Remote:** `origin` → `https://github.com/RipLinux/HAQI.git` (Git Credential Manager authenticated)
 - **Active Branch:** `transfer/device-b-acceptance-2026-12-05`
-- **Last Verified Commit SHA:** `5f72bd3` *(pending update immediately after consolidated milestone push)*
-- **CI Workflow:** `.github/workflows/ci.yml` (runs `uv run ruff check .`, `uv run pytest`, `npm ci`, `npm run build`, and Playwright browser tests on push and PR).
+- **Last Verified Commit SHA:** `8e07ef78dfa07e374def6bd48c520c77dd880623` *(CI run `47566389149` PASSED — updating with Phase 2–4 milestone commit)*
+- **CI Workflows:** `.github/workflows/ci.yml` (push/PR) and `.github/workflows/azure-deploy.yml` (manual `workflow_dispatch` GitHub OIDC deployment template).
 
 ## 2. Implemented Functionality & Verified Baseline
 - **Local LLM Baseline (Exclusive):** `qwen3.5:2b-q4_K_M` via Ollama (`http://127.0.0.1:11434/v1`, `LLM_CONTEXT_LENGTH=4096`, `think: false`, `100% GPU` / `1.6 GB` VRAM on RTX 3050 Laptop 4GB).
@@ -15,7 +15,9 @@
 - **Official Government Web Search (`backend/app/modules/search/`):** `OfficialGovernmentSearchService` + `OfficialWebSearchProvider` (`IndexedDocumentsSearchProvider`, `OfficialSitemapSearchProvider`, optional `ExternalSearchApiProvider` disabled by default; PII-stripped queries; SSRF-protected `fetch_official_url`; search snippets never treated as evidence).
 - **Strict Authority Routing (`backend/app/services/authority_routing.py`):** Fixed the critical birth-certificate regression (`إزاي أطلع شهادة ميلاد لابني؟` now routes strictly to Civil Status / MOI and safely abstains with ZERO NOSI leakage) and cross-session authority leakage (`UNRELATED_TOPIC_CUES`).
 - **Strict Evidence-Only Missing-Fact Detection (`backend/app/modules/rag/evidence_coverage.py`):** Distinguishes `explicitly_stated`, `explicitly_not_applicable`, `not_mentioned_in_source`, and `no_official_evidence`; rejects unsupported "free/zero-fee" claims; surfaces RTL transparency banners in `frontend/src/pages/Assistant.tsx`.
-- **Official Source Inventory (12 Audited):**
+- **Phase 2 RAG Fixes:** Fixed `NOSI-INSURANCE-NUMBER-REGISTRATION` (aligned-authority validation in `evidence_validator.py` without weakening thresholds) and `MOJ-NOTARY-2025-V1` (Drupal `.node__content` extraction skipping footer chrome, `ar_chars` increased `264 → 712`), plus Egyptian Arabic dialect normalization (`باسبور`, `توكيل`, `رقم تاميني`).
+- **Phase 3 Production Readiness:** Implemented server-side Microsoft Entra ID OIDC JWT + RBAC (`backend/app/security/auth.py` separating `admin`, `reviewer`, `citizen`), OWASP security headers, sliding-window rate limiting, tightened CORS, and log secret/National-ID redaction (`backend/app/security/middleware.py`), plus `docs/HUMAN_SOURCE_REVIEW_CHECKLIST.md`.
+- **Phase 4 Azure Readiness (NO DEPLOYMENT):** Created `infra/azure/main.bicep` (`francecentral`), `.github/workflows/azure-deploy.yml` (GitHub OIDC manual dispatch), and `docs/AZURE_DEPLOYMENT_PLAN.md` (`~$23–$31/mo` Demo tier). Zero Azure resources created.
   - **7 Provisionally Verified (4 Authorities):** `PILOT-MOSS-1` (`moss.gov.eg`), `MOI-PASSPORT-2025-V2` (`moi.gov.eg`), `MOJ-NOTARY-2025-V1` (`khadamatmisr.gov.eg`), and 4 `NOSI` sources (`nosi.gov.eg`, including `NOSI-INSURANCE-NUMBER-REGISTRATION` recovered via Arabic URL percent-encoding). All retain the explicit provisional AI-assisted review disclaimer.
   - **5 Not Auto-Approved (Truthfully Classified):** `MOSS-PENSION-2025-V2` (`DUPLICATE_SOURCE`), `CSO-NID-2025-V3` (`LOGIN_REQUIRED`), `CSO-CERT-2025-V2` (`CONTENT_EXTRACTION_FAILED`), `NOSI-INSURANCE-PERIODS` (`LOGIN_REQUIRED`), `MOL-EMPLOYMENT-CERTIFICATE-2026` (`OFFICIAL_SOURCE_BUT_FETCH_FAILED`, with live `https://www.labour.gov.eg/` noted for future human review).
 

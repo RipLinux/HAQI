@@ -32,6 +32,8 @@ SERVICE_ENTITY_TO_INTENT: dict[str, str] = {
     "جواز السفر المصري المميكن": "passport_service",
     "جواز السفر": "passport_service",
     "جواز سفر": "passport_service",
+    "الباسبور": "passport_service",
+    "باسبور": "passport_service",
     "كعب العمل": "employment_certificate",
     "شهادة القيد": "employment_certificate",
     "مدد الاشتراك في التأمين الاجتماعي": "insurance_periods",
@@ -205,9 +207,26 @@ class ArabicNLPService:
             insurance_intent = (
                 "insurance_number_registration"
                 if actions.intersection({"تسجيل", "لأول مرة"})
+                or any(w in norm for w in ("تسجيل", "جديد", "اعمل", "اطلع", "استخراج"))
                 else "insurance_number_lookup"
             )
             service_intents.add(insurance_intent)
+        elif not service_intents:
+            # Handle common Egyptian dialect synonyms and spelling variants
+            if any(term in norm for term in ("باسبور", "جواز سفر", "جواز السفر")):
+                service_intents.add("passport_service")
+            elif any(term in norm for term in ("توكيل", "الشهر العقاري", "شهر عقاري")):
+                service_intents.add("notary_power_of_attorney")
+            elif any(term in norm for term in ("رقم تاميني", "الرقم التاميني")):
+                service_intents.add(
+                    "insurance_number_registration"
+                    if any(w in norm for w in ("تسجيل", "جديد", "اعمل", "اطلع", "استخراج"))
+                    else "insurance_number_lookup"
+                )
+            elif any(term in norm for term in ("تكافل", "كرامه", "كرامة")):
+                service_intents.add("social_pension_support")
+            elif any(term in norm for term in ("شهاده ميلاد", "شهادة ميلاد", "وثيقه ميلاد", "وثيقة ميلاد")):
+                service_intents.add("birth_certificate")
 
         intent = next(iter(service_intents)) if len(service_intents) == 1 else "unknown"
         intent_ar = "غير محدد (Unknown Intent)"

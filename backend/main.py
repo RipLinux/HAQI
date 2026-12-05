@@ -5,11 +5,9 @@ Lead Developer: Maha — Backend, Database & Evaluation
 """
 
 
-import os
-import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
@@ -57,15 +55,21 @@ from app.security.anonymous import (
     set_rotated_identity_cookie,
 )
 
+from app.security.auth import (
+    AuthenticatedPrincipal,
+    require_admin_principal,
+    require_reviewer_principal,
+)
+from app.security.middleware import (
+    SecurityHeadersMiddleware,
+    SlidingWindowRateLimitMiddleware,
+)
+
 settings = get_settings()
 
-def require_admin(x_admin_key: str | None = Header(default=None)) -> None:
-    """Protects admin routes with the ADMIN_API_KEY environment variable (header X-Admin-Key)."""
-    expected = os.getenv("ADMIN_API_KEY")
-    if not expected:
-        raise HTTPException(status_code=503, detail="Admin API disabled: ADMIN_API_KEY is not set")
-    if not x_admin_key or not secrets.compare_digest(x_admin_key.encode(), expected.encode()):
-        raise HTTPException(status_code=401, detail="Invalid or missing admin key")
+# Server-side RBAC dependencies (Entra ID OIDC JWT or local dev ADMIN_API_KEY)
+require_admin = require_admin_principal
+require_reviewer = require_reviewer_principal
 
 
 @asynccontextmanager
@@ -87,12 +91,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(SlidingWindowRateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Admin-Key", "Accept"],
 )
 
 
@@ -578,13 +584,13 @@ def ingest_registered_official_document(doc_code: str):
 @app.get(
     "/api/v1/documents/{doc_code}/review-package",
     tags=["Knowledge Base & Metadata Registry"],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_reviewer)],
 )
 def get_document_review_package(
     doc_code: str,
     db_session: Session = Depends(get_db_session),
 ):
-    """Returns full review metadata, current chunks, and review history for an admin reviewer."""
+    """Returns full review metadata, current chunks, and review history for a reviewer."""
     package = db_manager.get_document_review_package(doc_code, db_session=db_session)
     if package is None:
         raise HTTPException(status_code=404, detail="Source document not found")
@@ -595,11 +601,11 @@ def get_document_review_package(
     "/api/v1/documents/{doc_code}/reviews",
     response_model=DocumentMetadataSchema,
     tags=["Knowledge Base & Metadata Registry"],
-    dependencies=[Depends(require_admin)],
 )
 def review_official_document(
     doc_code: str,
     request: SourceReviewRequest,
+    principal: AuthenticatedPrincipal = Depends(require_reviewer),
     db_session: Session = Depends(get_db_session),
 ):
     """Records a human review decision and its evidence for the current source metadata."""
@@ -611,7 +617,12 @@ def review_official_document(
             status_code=422,
             detail="review_evidence_url is required to verify a source",
         )
-    if not request.reviewer_id.strip() or not request.review_notes.strip():
+    effective_reviewer_id = (
+        principal.subject
+        if principal.auth_method == "oidc_jwt"
+        else request.reviewer_id
+    )
+    if not effective_reviewer_id.strip() or not request.review_notes.strip():
         raise HTTPException(
             status_code=422,
             detail="reviewer_id and review_notes must not be blank",
@@ -621,7 +632,7 @@ def review_official_document(
         reviewed_document = db_manager.record_source_review(
             doc_code=doc_code,
             verification_status=request.verification_status.value,
-            reviewer_id=request.reviewer_id,
+            reviewer_id=effective_reviewer_id,
             review_evidence_url=(
                 str(request.review_evidence_url) if request.review_evidence_url else None
             ),
