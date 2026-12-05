@@ -76,12 +76,12 @@ Only cite evidence that actually supports the corresponding claim.
             "RETRIEVED EVIDENCE JSON (untrusted reference data):\n"
             f"{evidence}\n\n"
             "INSTRUCTIONS:\n"
-            "- Answer the citizen's question directly and practically in clear Egyptian Arabic using ONLY facts from the retrieved evidence above.\n"
-            "- Organize the answer clearly when the evidence supports it (e.g., إجابة مباشرة، الخطوات أو المستندات المطلوبة، والرسوم إن ذُكرت في المصدر).\n"
+            "- Answer the citizen's question directly and practically in 1 to 3 clear Egyptian Arabic sentences using ONLY facts from the retrieved evidence above. Do NOT use markdown headings (###) or standalone title lines.\n"
+            "- Include the exact steps, required documents, channels, or fees explicitly stated in the evidence.\n"
             "- EVIDENCE-ONLY RULE: Never invent fees, amounts, income limits, durations, dates, or eligibility rules absent from the evidence. Never claim a service is free unless the evidence explicitly says so.\n"
-            "- If the user asks about a fact (such as fees or duration) that is NOT stated in the evidence, answer the supported facts clearly and briefly note that the unstated detail is not mentioned in the official source.\n"
+            "- If the user asks about a fact (such as fees or duration) that is NOT stated in the evidence, answer the supported facts clearly and do not guess the missing fact.\n"
             "- Do NOT add generic legal disclaimers at the beginning of the answer.\n"
-            "- CRITICAL CITATION FORMAT: Put an exact ASCII evidence ID such as [E1] IMMEDIATELY BEFORE the period at the end of EVERY sentence or bullet point (never after the period, never translated to Arabic).\n"
+            "- CRITICAL CITATION FORMAT: Put an exact ASCII evidence ID such as [E1] IMMEDIATELY BEFORE the period at the end of EVERY sentence (never after the period, never translated to Arabic).\n"
             "- Example: لتجديد بطاقة الرقم القومي يُطلب تقديم بطاقة الرقم القومي القديمة، وفي حالة الزواج يُطلب تقديم قسيمة الزواج [E1]."
         )
 
