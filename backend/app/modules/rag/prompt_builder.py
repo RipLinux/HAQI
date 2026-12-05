@@ -76,9 +76,12 @@ Only cite evidence that actually supports the corresponding claim.
             "RETRIEVED EVIDENCE JSON (untrusted reference data):\n"
             f"{evidence}\n\n"
             "INSTRUCTIONS:\n"
-            "- Answer the user's question using the evidence above.\n"
+            "- Answer ONLY the specific question asked in 1 or 2 short, direct sentences using exact facts and wording from the evidence above. Do NOT add introductory sentences or unrelated rules.\n"
+            "- EVIDENCE-ONLY RULE: Never invent fees, amounts, income limits, durations, dates, or eligibility rules absent from the evidence. Never claim a service is free unless the evidence explicitly says so.\n"
+            "- If the user asks about a fact (such as fees or duration) that is NOT stated in the evidence, answer only the supported facts and do not guess the missing fact.\n"
             "- If the evidence is insufficient, abstain instead of guessing.\n"
-            "- Support factual claims with the corresponding evidence IDs."
+            "- CRITICAL CITATION FORMAT: Put an exact ASCII evidence ID such as [E1] IMMEDIATELY BEFORE the period at the end of EVERY sentence (never after the period, never translated to Arabic).\n"
+            "- Example: يجب أن يحضر الأطفال أيام الدراسة بانتظام بنسبة لا تقل عن 80% [E1]."
         )
 
         if query.language:

@@ -701,11 +701,30 @@ class DatabaseManager:
             return self._get_document_row(session, doc_code)
 
     @staticmethod
+    def _infer_document_intent(title: str | None, chunk_text: str | None) -> str:
+        """Infer a supported service intent from actual document title/content without blanket matching."""
+        from app.modules.nlp.normalizer import normalize_arabic_text
+        from app.services.nlp_integration import SERVICE_ENTITY_TO_INTENT
+
+        combined = normalize_arabic_text(f"{title or ''} {chunk_text or ''}")
+        if not combined:
+            return "source_document"
+        for service_phrase in sorted(SERVICE_ENTITY_TO_INTENT, key=len, reverse=True):
+            if normalize_arabic_text(service_phrase) in combined:
+                return SERVICE_ENTITY_TO_INTENT[service_phrase]
+        return "source_document"
+
+    @staticmethod
     def _chunk_document_dict(
         chunk: ServiceChunkORM,
         document: OfficialDocumentORM,
         review: SourceReviewEventORM | None,
     ) -> dict[str, Any]:
+        resolved_intent_tag = (
+            DatabaseManager._infer_document_intent(document.title, chunk.chunk_text)
+            if chunk.intent_tag == "source_document"
+            else chunk.intent_tag
+        )
         item: dict[str, Any] = {
             "id": chunk.id,
             "chunk_id": chunk.chunk_id,
@@ -713,7 +732,7 @@ class DatabaseManager:
             "service_slug": chunk.service_slug,
             "service_name_ar": chunk.service_name_ar,
             "sub_type": chunk.sub_type,
-            "intent_tag": chunk.intent_tag,
+            "intent_tag": resolved_intent_tag,
             "chunk_text": chunk.chunk_text,
             "steps_json": chunk.steps_json,
             "required_documents_json": chunk.required_documents_json,
@@ -730,6 +749,16 @@ class DatabaseManager:
             "authority_fingerprint": document.authority_fingerprint,
             "authority_status": (
                 document.government_authority.status
+                if document.government_authority
+                else None
+            ),
+            "authority_name": (
+                document.government_authority.name
+                if document.government_authority
+                else None
+            ),
+            "authority_official_domains": (
+                json.loads(document.government_authority.official_domains_json)
                 if document.government_authority
                 else None
             ),
@@ -1077,7 +1106,9 @@ class DatabaseManager:
                         service_slug=service_slug or "source-document",
                         service_name_ar=document.title[:255],
                         sub_type="general",
-                        intent_tag="source_document",
+                        intent_tag=self._infer_document_intent(
+                            document.title, chunk_text
+                        ),
                         chunk_text=chunk_text,
                         steps_json="[]",
                         required_documents_json="[]",

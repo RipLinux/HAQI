@@ -17,11 +17,14 @@ from typing import Literal, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.database import db_manager
 from app.schemas import (
     ChatRequest,
     ChatResponse,
+    EvidenceCoverageInfo,
     GenerationInfo,
+    OfficialSearchInfo,
     SourceCitation,
     StructuredGuidance,
 )
@@ -34,6 +37,7 @@ from app.contracts.query import UserQuery
 from app.modules.retrieval.legacy_adapter import LegacyRetrievalAdapter
 from app.modules.rag.context_builder import ContextBuilder
 from app.modules.rag.answer_generator import AnswerGenerator
+from app.modules.rag.evidence_coverage import evidence_coverage_analyzer
 from app.modules.rag.evidence_validator import (
     EvidenceValidator as ModularEvidenceValidator,
 )
@@ -42,6 +46,7 @@ from app.modules.rag.llm import (
     LLMProviderError,
     create_llm_provider,
 )
+from app.modules.search.service import OfficialGovernmentSearchService, OfficialSearchOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +104,7 @@ class RAGOrchestratorService:
             else retrieval_service.retrieve_and_rerank(
                 nlp_result=nlp_result,
                 service_category_filter=request.service_category,
-                top_k=3,
+                top_k=3 if retrieval_service.retrieval_mode == "hybrid" else 5,
                 db_session=db_session,
             )
         )
@@ -119,6 +124,38 @@ class RAGOrchestratorService:
             nlp_result=nlp_result,
             retrieved_chunks=retrieved_chunks,
             db_session=db_session,
+        )
+        official_search_outcome: OfficialSearchOutcome | None = None
+        if (
+            not skip_retrieval
+            and (not retrieved_chunks or not validation_report.is_sufficient)
+            and self._official_web_search_enabled()
+        ):
+            official_search_outcome = self._run_official_web_search(
+                question=request.question,
+                extracted_intent=nlp_result.extracted_intent,
+            )
+            if official_search_outcome.ingested_doc_codes:
+                retrieved_chunks = retrieval_service.retrieve_and_rerank(
+                    nlp_result=nlp_result,
+                    service_category_filter=request.service_category,
+                    top_k=3 if retrieval_service.retrieval_mode == "hybrid" else 5,
+                    db_session=db_session,
+                )
+                retrieved_chunks = [
+                    chunk
+                    for chunk in retrieved_chunks
+                    if retrieval_service._is_verified_active_source(chunk)
+                ]
+                validation_report = evidence_validator.validate_evidence(
+                    nlp_result=nlp_result,
+                    retrieved_chunks=retrieved_chunks,
+                    db_session=db_session,
+                )
+        official_search_info = (
+            OfficialSearchInfo(**official_search_outcome.to_public_dict())
+            if official_search_outcome and official_search_outcome.search_performed
+            else None
         )
         if not skip_retrieval and not retrieved_chunks:
             validation_report = validation_report.model_copy(
@@ -230,6 +267,9 @@ class RAGOrchestratorService:
                 db_session=db_session,
             )
 
+            abstention_coverage = evidence_coverage_analyzer.analyze(
+                request.question, []
+            )
             return ChatResponse(
                 status="abstention",
                 session_id=session_id,
@@ -242,6 +282,12 @@ class RAGOrchestratorService:
                 citations=[],
                 nlp_analysis=nlp_result,
                 evidence_validation=validation_report,
+                official_search=official_search_info,
+                evidence_coverage=(
+                    EvidenceCoverageInfo(**abstention_coverage.to_public_dict())
+                    if abstention_coverage.requested_slots
+                    else None
+                ),
                 metrics={
                     "retrieval_time_ms": retrieval_time_ms,
                     "response_latency_ms": total_latency_ms,
@@ -281,6 +327,16 @@ class RAGOrchestratorService:
             focus,
         )
 
+        # 5b. Strict Evidence-Only Claim-Slot Coverage Analysis
+        coverage_report = evidence_coverage_analyzer.analyze(
+            request.question, retrieved_chunks
+        )
+        evidence_coverage_info = (
+            EvidenceCoverageInfo(**coverage_report.to_public_dict())
+            if coverage_report.requested_slots
+            else None
+        )
+
         # Deterministic fallback answer
         language = self._question_language(request.question)
         formatted_answer = (
@@ -290,15 +346,33 @@ class RAGOrchestratorService:
         )
 
         # 6. Optional provider-backed generation over all verified retrieved evidence.
-        llm_answer, generated_citations, generation_info = self._generate_llm_answer(
-            question=request.question,
-            language=language,
-            retrieved_chunks=retrieved_chunks,
-        )
+        if coverage_report.missing_slots and not coverage_report.supported_slots:
+            # Every explicitly requested fact (e.g., fees or income limit) is absent from
+            # the reviewed official source: state this transparently without guessing.
+            formatted_answer = (
+                f"{coverage_report.missing_notice_ar}\n"
+                f"• المرجع الرسمي الذي تمت مراجعته: {ref_summary}"
+            )
+            generation_info = GenerationInfo(status="not_attempted")
+        else:
+            llm_answer, generated_citations, generation_info = self._generate_llm_answer(
+                question=request.question,
+                language=language,
+                retrieved_chunks=retrieved_chunks,
+            )
 
-        if llm_answer:
-            formatted_answer = llm_answer
-            citations = generated_citations
+            if llm_answer:
+                formatted_answer = llm_answer
+                citations = generated_citations
+
+            if coverage_report.missing_notice_ar:
+                if not any(
+                    marker in formatted_answer
+                    for marker in ("لا يحدد", "غير مذكورة في المصدر", "لا تتوفر")
+                ):
+                    formatted_answer = (
+                        f"{formatted_answer}\n\n{coverage_report.missing_notice_ar}"
+                    )
 
         total_latency_ms = round(
             (time.perf_counter() - start_total) * 1000.0,
@@ -352,6 +426,8 @@ class RAGOrchestratorService:
             nlp_analysis=nlp_result,
             evidence_validation=validation_report,
             generation=generation_info,
+            official_search=official_search_info,
+            evidence_coverage=evidence_coverage_info,
             metrics={
                 "retrieval_time_ms": retrieval_time_ms,
                 "response_latency_ms": total_latency_ms,
@@ -384,10 +460,16 @@ class RAGOrchestratorService:
             model_version=getattr(provider, "model_version", None),
         )
         try:
+            primary_doc_code = retrieved_chunks[0].get("doc_code") if retrieved_chunks else None
+            primary_authority = retrieved_chunks[0].get("authority") if retrieved_chunks else None
             trusted_chunks = [
                 chunk
                 for chunk in retrieved_chunks
                 if retrieval_service._is_verified_active_source(chunk)
+                and (
+                    chunk.get("doc_code") == primary_doc_code
+                    or (primary_authority and chunk.get("authority") == primary_authority)
+                )
             ]
             context = ContextBuilder(max_chunks=8).build(
                 LegacyRetrievalAdapter.convert_many(trusted_chunks)
@@ -444,10 +526,16 @@ class RAGOrchestratorService:
                     self._source_citation(record, evidence_id=citation.label)
                 )
 
-            if not cited_records or not evidence_validator.validate_generated_answer(
-                top_chunk=cited_records[0],
-                proposed_answer=validation.answer.text,
-                evidence_chunks=cited_records,
+            if (
+                not cited_records
+                or evidence_coverage_analyzer.has_unsupported_free_claim(
+                    validation.answer.text, cited_records
+                )
+                or not evidence_validator.validate_generated_answer(
+                    top_chunk=cited_records[0],
+                    proposed_answer=validation.answer.text,
+                    evidence_chunks=cited_records,
+                )
             ):
                 logger.warning("LLM answer rejected (reason=unsupported_claims)")
                 return None, [], self._generation_info(
@@ -466,6 +554,33 @@ class RAGOrchestratorService:
             return None, [], self._generation_info(
                 identity, "failed", exc.error_code
             )
+
+    def _official_web_search_enabled(self) -> bool:
+        try:
+            return bool(get_settings().official_web_search_enabled)
+        except Exception:
+            return False
+
+    def _run_official_web_search(
+        self,
+        *,
+        question: str,
+        extracted_intent: str | None,
+    ) -> OfficialSearchOutcome:
+        settings = get_settings()
+        service = OfficialGovernmentSearchService.from_settings(
+            database=db_manager,
+            settings=settings,
+        )
+        embedding_provider = None
+        if getattr(retrieval_service, "retrieval_mode", "bm25") == "hybrid":
+            embedding_provider = getattr(retrieval_service, "_embedding_provider", None)
+        return service.search_and_ingest(
+            question=question,
+            extracted_intent=extracted_intent,
+            embedding_provider=embedding_provider,
+            allow_provisional_review=True,
+        )
 
     @staticmethod
     def _generation_info(

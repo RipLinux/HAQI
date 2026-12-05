@@ -13,6 +13,7 @@ from app.modules.retrieval.embeddings.model_registry import get_embedding_provid
 from app.modules.retrieval.hybrid_search.fusion import reciprocal_rank_fusion
 from app.modules.retrieval.legacy_adapter import LegacyRetrievalAdapter
 from app.schemas import NLPAnalysisResult
+from app.services.authority_routing import chunk_matches_intent_authority
 from app.services.nlp_integration import normalize_arabic_text
 from app.source_provenance import source_metadata_fingerprint
 
@@ -55,8 +56,19 @@ class HybridRetrievalService:
             else settings.semantic_similarity_threshold
         )
         configured_model = settings.embedding_model_id
+        self.retrieval_mode = (
+            "hybrid"
+            if (
+                embedding_provider is not None
+                or settings.retrieval_mode == "hybrid"
+                or bool(configured_model)
+            )
+            else "bm25"
+        )
         self.embedding_provider = embedding_provider or (
-            get_embedding_provider(configured_model) if configured_model else None
+            get_embedding_provider(configured_model)
+            if (configured_model and self.retrieval_mode == "hybrid")
+            else None
         )
 
     @staticmethod
@@ -108,7 +120,10 @@ class HybridRetrievalService:
                 chunk for chunk in candidates if str(chunk.get("chunk_id")) in requested_ids
             ]
         candidates = [
-            chunk for chunk in candidates if self._is_verified_active_source(chunk)
+            chunk
+            for chunk in candidates
+            if self._is_verified_active_source(chunk)
+            and chunk_matches_intent_authority(chunk, nlp_result.extracted_intent)
         ]
         if not candidates:
             return []
@@ -154,23 +169,31 @@ class HybridRetrievalService:
         }
 
         semantic_ranked: list[dict[str, Any]] = []
-        if self.embedding_provider is not None and query_text:
-            provider = self.embedding_provider
-            query_vector = provider.embed_query(query_text)
-            dimensions = provider.get_embedding_dimension()
-            semantic_ranked = db_manager.search_semantic_chunks(
-                vector=query_vector,
-                embedding_model_id=provider.model_id,
-                dimensions=dimensions,
-                top_k=self.candidate_k,
-                similarity_threshold=self.similarity_threshold,
-                db_session=db_session,
-            )
-            semantic_ranked = [
-                chunk
-                for chunk in semantic_ranked
-                if self._is_verified_active_source(chunk)
-            ]
+        if (
+            self.retrieval_mode == "hybrid"
+            and self.embedding_provider is not None
+            and query_text
+        ):
+            try:
+                provider = self.embedding_provider
+                query_vector = provider.embed_query(query_text)
+                dimensions = provider.get_embedding_dimension()
+                semantic_ranked = db_manager.search_semantic_chunks(
+                    vector=query_vector,
+                    embedding_model_id=provider.model_id,
+                    dimensions=dimensions,
+                    top_k=self.candidate_k,
+                    similarity_threshold=self.similarity_threshold,
+                    db_session=db_session,
+                )
+                semantic_ranked = [
+                    chunk
+                    for chunk in semantic_ranked
+                    if self._is_verified_active_source(chunk)
+                ]
+            except RuntimeError:
+                # Non-PostgreSQL or unconfigured vector backend falls back safely to BM25.
+                semantic_ranked = []
 
         candidate_by_id = {str(chunk["chunk_id"]): chunk for chunk in candidates}
         semantic_score_by_id = {
@@ -259,7 +282,8 @@ class HybridRetrievalService:
             return min(0.18, hybrid_score * 0.25)
 
         score = hybrid_score
-        if chunk.get("intent_tag") == nlp_result.extracted_intent:
+        chunk_intent = chunk.get("intent_tag")
+        if chunk_intent == nlp_result.extracted_intent:
             score += 0.30
             if nlp_result.sub_type and chunk.get("sub_type") == nlp_result.sub_type:
                 score += 0.20
@@ -269,6 +293,12 @@ class HybridRetrievalService:
                 and chunk.get("sub_type") != "general"
             ):
                 score -= 0.25
+        elif (
+            nlp_result.extracted_intent
+            and nlp_result.extracted_intent != "unknown"
+            and chunk_matches_intent_authority(chunk, nlp_result.extracted_intent)
+        ):
+            score += 0.30
         else:
             score *= 0.45
 

@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     anonymous_identity_ttl_days: int = Field(default=30, ge=1, le=365)
     anonymous_cookie_domain: str | None = None
     embedding_model_id: str | None = None
+    retrieval_mode: Literal["bm25", "hybrid"] = Field(
+        default="bm25",
+        validation_alias=AliasChoices("RETRIEVAL_MODE", "HAQI_RETRIEVAL_MODE"),
+    )
     semantic_similarity_threshold: float | None = Field(default=None, ge=-1, le=1)
     llm_mode: Literal["disabled", "local", "api"] = Field(
         default="disabled",
@@ -73,6 +77,55 @@ class Settings(BaseSettings):
         le=262144,
         validation_alias=AliasChoices("LLM_CONTEXT_LENGTH", "HAQI_LLM_CONTEXT_LENGTH"),
     )
+    official_web_search_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "OFFICIAL_WEB_SEARCH_ENABLED", "HAQI_OFFICIAL_WEB_SEARCH_ENABLED"
+        ),
+    )
+    official_web_search_provider: Literal["sitemap", "api", "hybrid"] = Field(
+        default="sitemap",
+        validation_alias=AliasChoices(
+            "OFFICIAL_WEB_SEARCH_PROVIDER", "HAQI_OFFICIAL_WEB_SEARCH_PROVIDER"
+        ),
+    )
+    official_web_search_api_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "OFFICIAL_WEB_SEARCH_API_URL", "HAQI_OFFICIAL_WEB_SEARCH_API_URL"
+        ),
+    )
+    official_web_search_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "OFFICIAL_WEB_SEARCH_API_KEY", "HAQI_OFFICIAL_WEB_SEARCH_API_KEY"
+        ),
+    )
+    official_web_search_max_results: int = Field(
+        default=5,
+        ge=1,
+        le=10,
+        validation_alias=AliasChoices(
+            "OFFICIAL_WEB_SEARCH_MAX_RESULTS", "HAQI_OFFICIAL_WEB_SEARCH_MAX_RESULTS"
+        ),
+    )
+    official_web_search_max_fetches: int = Field(
+        default=3,
+        ge=1,
+        le=5,
+        validation_alias=AliasChoices(
+            "OFFICIAL_WEB_SEARCH_MAX_FETCHES", "HAQI_OFFICIAL_WEB_SEARCH_MAX_FETCHES"
+        ),
+    )
+    official_web_search_cache_ttl_seconds: int = Field(
+        default=300,
+        ge=30,
+        le=3600,
+        validation_alias=AliasChoices(
+            "OFFICIAL_WEB_SEARCH_CACHE_TTL_SECONDS",
+            "HAQI_OFFICIAL_WEB_SEARCH_CACHE_TTL_SECONDS",
+        ),
+    )
     mlflow_tracking_uri: str = "http://localhost:5000"
 
     min_relevance_score: float = 0.32
@@ -85,6 +138,7 @@ class Settings(BaseSettings):
         "بوابة مصر الرقمية",
         "وزارة التضامن الاجتماعي",
         "مصلحة الشهر العقاري والتوثيق - وزارة العدل",
+        "مركز خدمات مصر — الشهر العقاري والتوثيق",
         "الإدارة العامة للجوازات والهجرة والجنسية",
         "الهيئة القومية للتأمين الاجتماعي",
         "وزارة العمل ووزارة الاتصالات وتكنولوجيا المعلومات",

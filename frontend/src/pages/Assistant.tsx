@@ -198,7 +198,15 @@ function Assistant() {
                 const showStructuredGuidance =
                   message.role === "bot" &&
                   result?.decision_type === "answered" &&
-                  result.structured_guidance;
+                  result.structured_guidance &&
+                  result.generation?.status !== "generated" &&
+                  !(
+                    result.evidence_coverage?.missing_requested_facts &&
+                    result.evidence_coverage.missing_requested_facts.length > 0 &&
+                    Object.values(result.evidence_coverage.slot_states || {}).every(
+                      (s) => s === "not_mentioned_in_source"
+                    )
+                  );
 
                 return (
                   <div
@@ -365,6 +373,28 @@ function Assistant() {
                                 ),
                               )}
                             </ul>
+                          </div>
+                        )}
+
+                      {result?.official_search?.search_performed && (
+                        <div className="source-line" role="status" aria-label="البحث في المواقع الحكومية الرسمية">
+                          <strong>تم البحث في المواقع الحكومية الرسمية:</strong>{" "}
+                          {result.official_search.authorities_searched.join("، ")}
+                          {result.official_search.searched_at && (
+                            <small>
+                              {" "}
+                              — تاريخ الاسترجاع:{" "}
+                              {new Date(result.official_search.searched_at).toLocaleDateString("ar-EG")}
+                            </small>
+                          )}
+                        </div>
+                      )}
+
+                      {result?.evidence_coverage?.missing_requested_facts &&
+                        result.evidence_coverage.missing_requested_facts.length > 0 && (
+                          <div className="source-line" role="note" aria-label="معلومات غير مذكورة في المصدر الرسمي">
+                            <strong>معلومات طُلبت ولم ترد في المصادر الرسمية المراجَعة:</strong>{" "}
+                            {result.evidence_coverage.missing_requested_facts.join("، ")}
                           </div>
                         )}
 

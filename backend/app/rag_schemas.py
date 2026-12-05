@@ -213,6 +213,26 @@ class EvidenceValidationReport(HaqiBaseModel):
     abstention_reason: str | None = None
 
 
+class OfficialSearchInfo(HaqiBaseModel):
+    """Citizen-facing transparency metadata when official government web search runs."""
+
+    search_performed: bool = False
+    authorities_searched: list[str] = Field(default_factory=list)
+    domains_searched: list[str] = Field(default_factory=list)
+    candidate_urls_count: int = 0
+    ingested_doc_codes: list[str] = Field(default_factory=list)
+    searched_at: str | None = None
+
+
+class EvidenceCoverageInfo(HaqiBaseModel):
+    """Slot-level evidence coverage report for strict evidence-only answering."""
+
+    requested_slots: list[str] = Field(default_factory=list)
+    slot_states: dict[str, str] = Field(default_factory=dict)
+    missing_requested_facts: list[str] = Field(default_factory=list)
+    missing_notice_ar: str | None = None
+
+
 class ChatResponse(HaqiBaseModel):
     status: str = "success"
     session_id: str
@@ -235,6 +255,8 @@ class ChatResponse(HaqiBaseModel):
     evidence_validation: EvidenceValidationReport
     metrics: dict[str, float] = Field(default_factory=dict)
     generation: GenerationInfo = Field(default_factory=GenerationInfo)
+    official_search: OfficialSearchInfo | None = None
+    evidence_coverage: EvidenceCoverageInfo | None = None
 
 
 # ============================================================================

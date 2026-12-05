@@ -130,6 +130,10 @@ class _OpenAICompatibleBaseProvider:
         except httpx.HTTPError as exc:
             raise LLMProviderError("LLM provider HTTP transport error") from exc
 
+    def _extra_chat_payload(self) -> dict[str, Any]:
+        """Provider-specific optional request fields (none by default for external APIs)."""
+        return {}
+
     def generate(self, system_prompt: str, user_prompt: str) -> str:
         """Generate grounded text via OpenAI-compatible /chat/completions."""
         if not system_prompt.strip() or not user_prompt.strip():
@@ -143,6 +147,7 @@ class _OpenAICompatibleBaseProvider:
             ],
             "max_tokens": self.config.max_output_tokens,
             "temperature": 0.1,
+            **self._extra_chat_payload(),
         }
 
         response = self._request("POST", "/chat/completions", json_body=payload)
@@ -263,9 +268,91 @@ class _OpenAICompatibleBaseProvider:
 
 
 class OllamaLocalProvider(_OpenAICompatibleBaseProvider):
-    """Local Ollama provider using its OpenAI-compatible endpoint without API keys."""
+    """Local Ollama provider using native /api/chat for bounded num_ctx and no API keys."""
 
     provider_id = "ollama"
+    _THINKING_MODEL_PREFIXES: tuple[str, ...] = ("qwen3", "deepseek-r1")
+
+    def _native_ollama_base_url(self) -> str:
+        if self.base_url.endswith("/v1"):
+            return self.base_url[:-3].rstrip("/")
+        return self.base_url
+
+    def generate(self, system_prompt: str, user_prompt: str) -> str:
+        """Generate grounded text via Ollama /api/chat enforcing context_length and think=false."""
+        if not system_prompt.strip() or not user_prompt.strip():
+            raise ValueError("System and user prompts must not be empty")
+
+        payload: dict[str, Any] = {
+            "model": self.model_id,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "stream": False,
+            "options": {
+                "num_ctx": self.context_length,
+                "num_predict": self.config.max_output_tokens,
+                "temperature": 0.1,
+            },
+        }
+        if self.model_id.lower().startswith(self._THINKING_MODEL_PREFIXES):
+            payload["think"] = False
+
+        url = f"{self._native_ollama_base_url()}/api/chat"
+        try:
+            if self._injected_client is not None:
+                response = self._injected_client.request(
+                    "POST",
+                    url,
+                    headers=self._headers(),
+                    json=payload,
+                    timeout=self.config.timeout_seconds,
+                )
+            else:
+                with httpx.Client(timeout=self.config.timeout_seconds) as client:
+                    response = client.request(
+                        "POST",
+                        url,
+                        headers=self._headers(),
+                        json=payload,
+                    )
+        except httpx.TimeoutException as exc:
+            raise LLMTimeoutError("LLM provider request timed out") from exc
+        except httpx.ConnectError as exc:
+            raise LLMConnectionError("Unable to connect to the configured LLM server") from exc
+        except httpx.HTTPError as exc:
+            raise LLMProviderError("LLM provider HTTP transport error") from exc
+
+        if response.status_code in {401, 403}:
+            raise LLMAuthError("LLM provider rejected authentication credentials")
+        if response.status_code >= 400:
+            raise LLMProviderError(
+                f"LLM provider returned HTTP status {response.status_code}"
+            )
+
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise LLMProviderError("LLM provider returned invalid JSON") from exc
+
+        try:
+            message = data["message"]
+            if not isinstance(message, dict):
+                raise TypeError("message")
+            content = message.get("content")
+            reported_model = data.get("model")
+        except (KeyError, TypeError) as exc:
+            raise LLMProviderError("LLM provider returned a malformed response payload") from exc
+
+        self.model_version = (
+            reported_model.strip()
+            if isinstance(reported_model, str) and reported_model.strip()
+            else None
+        )
+        if not isinstance(content, str) or not content.strip():
+            raise LLMProviderError("LLM provider returned an empty response")
+        return content.strip()
 
     def __init__(
         self,

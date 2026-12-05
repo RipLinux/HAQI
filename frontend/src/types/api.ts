@@ -35,6 +35,22 @@ export type StructuredGuidance = {
   methodological_note?: string;
 };
 
+export type OfficialSearchInfo = {
+  search_performed: boolean;
+  authorities_searched: string[];
+  domains_searched: string[];
+  candidate_urls_count: number;
+  ingested_doc_codes: string[];
+  searched_at?: string | null;
+};
+
+export type EvidenceCoverageInfo = {
+  requested_slots: string[];
+  slot_states: Record<string, string>;
+  missing_requested_facts: string[];
+  missing_notice_ar?: string | null;
+};
+
 export type ChatResponse = {
   status: string;
   session_id: string;
@@ -51,6 +67,12 @@ export type ChatResponse = {
     is_sufficient?: boolean;
     abstention_reason?: string | null;
   };
+  generation?: {
+    status?: string;
+    model_id?: string | null;
+  };
+  official_search?: OfficialSearchInfo | null;
+  evidence_coverage?: EvidenceCoverageInfo | null;
 };
 
 export type ApiService = {

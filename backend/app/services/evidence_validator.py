@@ -1,4 +1,4 @@
-﻿"""
+"""
 Evidence Validation & Safe Abstention Engine (Slide 12, 19, 22).
 Developed by Maha in collaboration with Hassan (RAG Lead):
 - هوية المصدر (Source Identity): التحقق من تبعية الوثيقة لجهة رسمية معتمدة.
@@ -20,6 +20,7 @@ from app.config import settings
 from app.database import db_manager
 from app.schemas import EvidenceValidationReport, NLPAnalysisResult
 from app.services.nlp_integration import normalize_arabic_text
+from app.source_registry import host_matches_official_domains, validate_official_url
 
 
 class EvidenceValidationService:
@@ -166,11 +167,39 @@ class EvidenceValidationService:
     def _verify_source_authority(self, chunk: dict[str, Any]) -> bool:
         if not chunk.get("is_official_verified", False):
             return False
-        authority = chunk.get("authority", "")
-        url = chunk.get("original_url", "")
+        authority = str(chunk.get("authority") or "").strip()
+        url = str(chunk.get("original_url") or "").strip()
+        if not authority or not url:
+            return False
+
+        # Registered government authority path: validate strictly against active authority allowlist.
+        if chunk.get("authority_id"):
+            if chunk.get("authority_status") != "active":
+                return False
+            registered_domains = chunk.get("authority_official_domains")
+            if not isinstance(registered_domains, (list, tuple)) or not registered_domains:
+                return False
+            try:
+                validate_official_url(url, list(registered_domains))
+            except ValueError:
+                return False
+            authority_name = str(chunk.get("authority_name") or "").strip()
+            if authority_name:
+                return (
+                    authority == authority_name
+                    or any(ta in authority for ta in settings.trusted_authorities)
+                )
+            return True
+
+        # Legacy unlinked authority path: exact label-boundary domain match + trusted authority name.
         parsed = urlparse(url)
-        domain = parsed.netloc.lower()
-        domain_ok = any( domain == td or domain.endswith("." + td) for td in settings.trusted_domains )
+        hostname = (parsed.hostname or "").lower()
+        if not hostname:
+            return False
+        try:
+            domain_ok = host_matches_official_domains(hostname, settings.trusted_domains)
+        except ValueError:
+            return False
         auth_ok = any(ta in authority for ta in settings.trusted_authorities)
         return domain_ok and auth_ok
 
@@ -225,14 +254,170 @@ class EvidenceValidationService:
         )
         return text.translate(digit_map)
 
+    _ARABIC_GROUNDING_STOPWORDS: frozenset[str] = frozenset(
+        {
+            "في",
+            "من",
+            "علي",
+            "الي",
+            "عن",
+            "او",
+            "ان",
+            "التي",
+            "الذي",
+            "التى",
+            "الذى",
+            "هذا",
+            "هذه",
+            "ذلك",
+            "تلك",
+            "يجب",
+            "يكون",
+            "تكون",
+            "يتم",
+            "تتم",
+            "كما",
+            "حيث",
+            "عند",
+            "بعد",
+            "قبل",
+            "خلال",
+            "بين",
+            "حتي",
+            "مع",
+            "لا",
+            "لم",
+            "لن",
+            "ما",
+            "هو",
+            "هي",
+            "هم",
+            "هن",
+            "بشكل",
+            "حالة",
+            "حال",
+            "عليها",
+            "فيها",
+            "لها",
+            "بها",
+            "منها",
+            "عنه",
+            "اي",
+            "اذا",
+            "كان",
+            "كانت",
+            "تقل",
+            "تزيد",
+            "تساوي",
+            "اكثر",
+            "اقل",
+            "فقط",
+            "ايضا",
+            "بشرط",
+            "اضافة",
+            "بالاضافة",
+            "وفقا",
+            "بناء",
+            "حسب",
+            "للحصول",
+            "تقدم",
+            "تقديم",
+        }
+    )
+
+    _ARABIC_NUMBER_WORD_EQUIV: dict[str, str] = {
+        "واحد": "1",
+        "واحده": "1",
+        "اثنين": "2",
+        "اثنان": "2",
+        "عامين": "2",
+        "سنتين": "2",
+        "ثلاث": "3",
+        "ثلاثه": "3",
+        "اربع": "4",
+        "اربعه": "4",
+        "خمس": "5",
+        "خمسه": "5",
+        "ست": "6",
+        "سته": "6",
+        "السادسه": "6",
+        "سادسه": "6",
+        "سبع": "7",
+        "سبعه": "7",
+        "ثمان": "8",
+        "ثمانيه": "8",
+        "تسع": "9",
+        "تسعه": "9",
+        "عشر": "10",
+        "عشره": "10",
+    }
+
+    @classmethod
+    def _arabic_grounding_stem(cls, token: str) -> str:
+        """Conservatively normalize Arabic inflections without aggressive root conflation."""
+        cleaned = re.sub(r"[^\w\u0600-\u06ff%]", "", token.lower()).strip("_")
+        if not cleaned:
+            return ""
+        cleaned = cls._normalize_numeric_digits(cleaned)
+        if cleaned in cls._ARABIC_NUMBER_WORD_EQUIV:
+            return cls._ARABIC_NUMBER_WORD_EQUIV[cleaned]
+        if cleaned.isdigit():
+            return cleaned
+        # Normalize Alef variants, Ya/Alef Maqsura, Ta Marbuta, and Tatweel.
+        cleaned = (
+            cleaned.replace("أ", "ا")
+            .replace("إ", "ا")
+            .replace("آ", "ا")
+            .replace("ى", "ي")
+            .replace("ة", "ه")
+            .replace("ـ", "")
+        )
+        if cleaned in cls._ARABIC_NUMBER_WORD_EQUIV:
+            return cls._ARABIC_NUMBER_WORD_EQUIV[cleaned]
+
+        # Strip conservative proclitics only when stem stays >= 3 chars.
+        for prefix in ("وال", "بال", "كال", "فال", "لل", "ال", "و", "ف", "ب", "ل"):
+            if cleaned.startswith(prefix) and len(cleaned) - len(prefix) >= 3:
+                cleaned = cleaned[len(prefix) :]
+                break
+
+        # Strip conservative inflectional suffixes only when stem stays >= 3 chars.
+        for suffix in ("يات", "ات", "ين", "ون", "يه", "ها", "هم", "هن", "ه", "ي"):
+            if cleaned.endswith(suffix) and len(cleaned) - len(suffix) >= 3:
+                cleaned = cleaned[: -len(suffix)]
+                break
+
+        return cleaned
+
     def _has_unsupported_numeric_claim(
         self,
         top_chunk: dict[str, Any],
         proposed_answer: str,
     ) -> bool:
-        """Reject numeric claims not supported by their corresponding source field."""
+        """Reject factual numeric claims not supported by cited evidence (never runtime metadata)."""
         answer = self._normalize_numeric_digits(proposed_answer)
+        # Strip valid [E#] citation tags before checking factual numbers.
+        answer_no_cites = re.sub(r"\[E\d+\]", "", answer)
 
+        # Build factual evidence corpus strictly from source text (never runtime telemetry).
+        chunk_body = self._normalize_numeric_digits(
+            " ".join(
+                [
+                    str(top_chunk.get("chunk_text") or ""),
+                    str(top_chunk.get("fees_text") or ""),
+                    str(top_chunk.get("processing_time") or ""),
+                    " ".join(str(x) for x in (top_chunk.get("steps") or [])),
+                    " ".join(str(x) for x in (top_chunk.get("required_documents") or [])),
+                ]
+            )
+        )
+        all_source_numbers = set(re.findall(r"\d+(?:[.,]\d+)?", chunk_body))
+        for word, digit in self._ARABIC_NUMBER_WORD_EQUIV.items():
+            if word in normalize_arabic_text(chunk_body):
+                all_source_numbers.add(digit)
+
+        # 1. Structured fee/duration claim check: when structured field is populated, check it
+        #    alongside chunk_text; when structured field is empty (ingested docs), check chunk_text.
         claim_patterns = [
             (
                 re.compile(
@@ -255,31 +440,38 @@ class EvidenceValidationService:
 
         claims = []
         for pattern, field in claim_patterns:
-            for match in pattern.finditer(answer):
+            for match in pattern.finditer(answer_no_cites):
                 claims.append((match.start(), match.end(), field))
-
         claims.sort(key=lambda item: item[0])
 
         for index, (_, start, field) in enumerate(claims):
-            end = claims[index + 1][0] if index + 1 < len(claims) else len(answer)
-            segment = answer[start:end]
-
-            # Stop at punctuation separating clauses or sentences.
-            segment = re.split(r"[\u060c,\u061b;.!?\u061f\n]", segment, maxsplit=1)[0]
-
+            end = claims[index + 1][0] if index + 1 < len(claims) else len(answer_no_cites)
+            segment = re.split(
+                r"[\u060c,\u061b;.!?\u061f\n]", answer_no_cites[start:end], maxsplit=1
+            )[0]
             answer_numbers = re.findall(r"\d+(?:[.,]\d+)?", segment)
             if not answer_numbers:
                 continue
-
-            source_text = self._normalize_numeric_digits(
-                str(top_chunk.get(field) or "")
+            field_text = self._normalize_numeric_digits(str(top_chunk.get(field) or "")).strip()
+            allowed_numbers = (
+                set(re.findall(r"\d+(?:[.,]\d+)?", field_text))
+                if field_text
+                else all_source_numbers
             )
-            source_numbers = set(
-                re.findall(r"\d+(?:[.,]\d+)?", source_text)
-            )
-
-            if any(number not in source_numbers for number in answer_numbers):
+            if any(number not in allowed_numbers for number in answer_numbers):
                 return True
+
+        # 2. Quantitative factual claim check (percentages, monetary amounts, ages):
+        #    reject unsupported percentages/currency/age claims while allowing benign list/reference numbers.
+        quant_numbers: list[str] = []
+        for pattern in (
+            re.compile(r"(\d+(?:[.,]\d+)?)\s*%"),
+            re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:جنيه|جنية|جنيها|آلاف|الاف|الف|ألف)"),
+            re.compile(r"(?:سن|عمر)\s*(?:الـ?)?(\d+(?:[.,]\d+)?)"),
+        ):
+            quant_numbers.extend(pattern.findall(answer_no_cites))
+        if any(number not in all_source_numbers for number in quant_numbers):
+            return True
 
         return False
 
@@ -321,7 +513,7 @@ class EvidenceValidationService:
         top_chunk: dict[str, Any],
         proposed_answer: str,
     ) -> float:
-        """Compare generated-answer tokens against all available chunk evidence."""
+        """Compare generated-answer tokens against cited evidence with conservative Arabic normalization."""
         if not proposed_answer or not proposed_answer.strip():
             return 0.0
 
@@ -340,27 +532,31 @@ class EvidenceValidationService:
             else:
                 evidence_parts.append(str(value))
 
-        evidence_tokens = set(
-            normalize_arabic_text(" ".join(evidence_parts)).split()
-        )
+        raw_evidence_tokens = normalize_arabic_text(" ".join(evidence_parts)).split()
+        evidence_tokens = set(raw_evidence_tokens)
+        evidence_stems = {
+            stem
+            for token in raw_evidence_tokens
+            if (stem := self._arabic_grounding_stem(token))
+        }
 
-        answer_tokens = [
+        cleaned_answer = re.sub(r"\[E\d+\]", " ", proposed_answer)
+        raw_answer_tokens = [
             token
-            for token in normalize_arabic_text(proposed_answer).split()
+            for token in normalize_arabic_text(cleaned_answer).split()
             if (len(token) > 2 or token.isdigit())
-            and not (
-                token.lower().startswith("e")
-                and token[1:].isdigit()
-            )
+            and token not in self._ARABIC_GROUNDING_STOPWORDS
         ]
 
-        if not answer_tokens:
+        if not raw_answer_tokens:
             return 0.0
 
-        overlap = sum(
-            1 for token in answer_tokens if token in evidence_tokens
-        )
-        return round(overlap / len(answer_tokens), 4)
+        overlap = 0
+        for token in raw_answer_tokens:
+            stem = self._arabic_grounding_stem(token)
+            if token in evidence_tokens or (stem and stem in evidence_stems):
+                overlap += 1
+        return round(overlap / len(raw_answer_tokens), 4)
 
     def _compute_grounding_score(
         self, top_chunk: dict[str, Any], proposed_answer: str | None = None

@@ -8,7 +8,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 from app.database import DatabaseManager
 from app.source_registry import validate_official_url
@@ -99,17 +99,30 @@ def _resolve_public_addresses(host: str, timeout: float) -> list[str]:
     return addresses
 
 
-def download_registered_source(
-    database: DatabaseManager, doc_code: str
+def _encode_request_target(parsed) -> str:
+    """Percent-encode non-ASCII characters in path/query without double-encoding."""
+    raw_path = parsed.path or "/"
+    encoded_path = quote(raw_path, safe="/:@!$&'()*+,;=-._~%")
+    if parsed.query:
+        encoded_query = quote(parsed.query, safe="/:@!$&'()*+,;=-._~%?=")
+        return f"{encoded_path}?{encoded_query}"
+    return encoded_path
+
+
+def fetch_official_url(
+    url: str,
+    allowed_domains: list[str] | tuple[str, ...],
+    *,
+    authority_fingerprint: str = "",
+    expected_document_type: str = "unknown",
+    accepted_types: dict[str, tuple[str, str]] | None = None,
+    timeout_seconds: float = FETCH_TIMEOUT_SECONDS,
+    max_bytes: int = MAX_FETCH_BYTES,
 ) -> FetchedSource:
-    source = database.get_registered_source_for_ingestion(doc_code)
-    if source["document_status"] != "active":
-        raise SourceFetchError("Inactive documents cannot be fetched")
-    if source["authority_status"] != "active":
-        raise SourceFetchError("The registered authority is inactive")
-    allowed_domains = source["official_domains"]
-    current_url = source["original_url"]
-    deadline = time.monotonic() + FETCH_TIMEOUT_SECONDS
+    """Bounded HTTPS fetch restricted to approved official domains with SSRF protection."""
+    allowed_type_map = accepted_types or _ACCEPTED_TYPES
+    current_url = url
+    deadline = time.monotonic() + timeout_seconds
 
     for redirect_number in range(MAX_REDIRECTS + 1):
         remaining = deadline - time.monotonic()
@@ -118,16 +131,14 @@ def download_registered_source(
         host = validate_official_url(current_url, allowed_domains)
         address = _resolve_public_addresses(host, remaining)[0]
         parsed = urlparse(current_url)
-        request_target = parsed.path or "/"
-        if parsed.query:
-            request_target += "?" + parsed.query
+        request_target = _encode_request_target(parsed)
         connection = _PinnedHTTPSConnection(host, address, remaining)
         try:
             connection.request(
                 "GET",
                 request_target,
                 headers={
-                    "Accept": "application/pdf, text/html, application/xhtml+xml",
+                    "Accept": ", ".join(allowed_type_map.keys()),
                     "Accept-Encoding": "identity",
                     "Connection": "close",
                     "User-Agent": "HAQI-source-ingestor/1.0",
@@ -150,11 +161,12 @@ def download_registered_source(
             content_type = (
                 response.getheader("Content-Type", "").split(";", 1)[0].strip().lower()
             )
-            if content_type not in _ACCEPTED_TYPES:
-                raise SourceFetchError(f"Unsupported source content type: {content_type or 'missing'}")
-            expected_type = source["document_type"]
-            actual_type = _ACCEPTED_TYPES[content_type][0]
-            if expected_type != "unknown" and expected_type != actual_type:
+            if content_type not in allowed_type_map:
+                raise SourceFetchError(
+                    f"Unsupported source content type: {content_type or 'missing'}"
+                )
+            actual_type = allowed_type_map[content_type][0]
+            if expected_document_type != "unknown" and expected_document_type != actual_type:
                 raise SourceFetchError("Response content type does not match registered document type")
             declared_length = response.getheader("Content-Length")
             if declared_length:
@@ -162,7 +174,7 @@ def download_registered_source(
                     content_length = int(declared_length)
                     if content_length < 0:
                         raise SourceFetchError("Source returned an invalid Content-Length")
-                    if content_length > MAX_FETCH_BYTES:
+                    if content_length > max_bytes:
                         raise SourceFetchError("Document exceeds the 25 MiB fetch limit")
                 except ValueError as exc:
                     if isinstance(exc, SourceFetchError):
@@ -180,7 +192,7 @@ def download_registered_source(
                 if not block:
                     break
                 content.extend(block)
-                if len(content) > MAX_FETCH_BYTES:
+                if len(content) > max_bytes:
                     raise SourceFetchError("Document exceeds the 25 MiB fetch limit")
             if content_type == "application/pdf" and not content.startswith(b"%PDF-"):
                 raise SourceFetchError("PDF response has an invalid file signature")
@@ -190,8 +202,8 @@ def download_registered_source(
                 content=bytes(content),
                 content_type=content_type,
                 final_url=current_url,
-                registered_url=source["original_url"],
-                authority_fingerprint=source["authority_fingerprint"],
+                registered_url=url,
+                authority_fingerprint=authority_fingerprint,
                 fetched_at=datetime.now(timezone.utc),
             )
         except (OSError, ssl.SSLError, http.client.HTTPException) as exc:
@@ -200,3 +212,19 @@ def download_registered_source(
             connection.close()
 
     raise SourceFetchError("Source redirect limit exceeded")
+
+
+def download_registered_source(
+    database: DatabaseManager, doc_code: str
+) -> FetchedSource:
+    source = database.get_registered_source_for_ingestion(doc_code)
+    if source["document_status"] != "active":
+        raise SourceFetchError("Inactive documents cannot be fetched")
+    if source["authority_status"] != "active":
+        raise SourceFetchError("The registered authority is inactive")
+    return fetch_official_url(
+        source["original_url"],
+        source["official_domains"],
+        authority_fingerprint=source["authority_fingerprint"],
+        expected_document_type=source["document_type"],
+    )

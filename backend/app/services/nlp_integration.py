@@ -12,6 +12,8 @@ SERVICE_ENTITY_TO_INTENT: dict[str, str] = {
     "بطاقة الرقم القومي": "national_id_application",
     "شهادة ميلاد مميكنة": "birth_certificate",
     "شهادة الميلاد": "birth_certificate",
+    "شهادة ميلاد": "birth_certificate",
+    "وثيقة ميلاد": "birth_certificate",
     "قيد عائلي مميكن": "family_record",
     "القيد العائلي": "family_record",
     "توكيل رسمي عام": "notary_power_of_attorney",
@@ -19,8 +21,17 @@ SERVICE_ENTITY_TO_INTENT: dict[str, str] = {
     "توكيل عام": "notary_power_of_attorney",
     "توكيل": "notary_power_of_attorney",
     "تكافل وكرامة": "social_pension_support",
+    "الدعم النقدي المشروط": "social_pension_support",
+    "برنامج كرامة": "social_pension_support",
+    "معاش كرامة": "social_pension_support",
+    "كارت كرامة": "social_pension_support",
+    "برنامج تكافل": "social_pension_support",
+    "معاش تكافل": "social_pension_support",
+    "كرامة": "social_pension_support",
+    "تكافل": "social_pension_support",
     "جواز السفر المصري المميكن": "passport_service",
     "جواز السفر": "passport_service",
+    "جواز سفر": "passport_service",
     "كعب العمل": "employment_certificate",
     "شهادة القيد": "employment_certificate",
     "مدد الاشتراك في التأمين الاجتماعي": "insurance_periods",
@@ -82,6 +93,71 @@ ASPECT_KEYWORDS: dict[str, tuple[str, ...]] = {
     "steps": ("خطوات", "خطوه", "ازاي", "كيف", "طريقه"),
     "authority": ("الجهه", "اروح فين", "فين اقدم", "مكتب"),
 }
+
+FOLLOW_UP_CONTEXT_KEYWORDS: tuple[str, ...] = (
+    "شروط",
+    "شرط",
+    "نسبة",
+    "حضور",
+    "المدارس",
+    "مدارس",
+    "موانع",
+    "استبعاد",
+    "الاستبعاد",
+    "دخل",
+    "التقديم",
+    "الاطفال",
+    "اطفال",
+    "الابناء",
+    "ابناء",
+    "تعليم",
+    "التعليم",
+    "سفر",
+    "السفر",
+    "تظلم",
+    "ايقاف",
+    "معاش",
+    "المطلوبة",
+    "المطلوب",
+)
+
+
+UNRELATED_TOPIC_CUES: tuple[str, ...] = (
+    "رخصة",
+    "رخصه",
+    "قيادة",
+    "قياده",
+    "المرور",
+    "مرور",
+    "مخالفات",
+    "سيارة",
+    "سياره",
+    "عربية",
+    "عربيه",
+    "تموين",
+    "بطاقة التموين",
+    "ضرائب",
+    "ضرايب",
+    "كهرباء",
+    "غاز",
+    "مياه",
+    "ميه",
+    "فيزا",
+    "تأشيرة",
+    "تاشيره",
+    "جمرك",
+    "جمارك",
+    "تأمين صحي",
+    "تامين صحي",
+)
+
+
+def _has_unrelated_topic_cue(norm: str) -> bool:
+    return any(normalize_arabic_text(word) in norm for word in UNRELATED_TOPIC_CUES)
+
+
+def _has_follow_up_context_cue(norm: str) -> bool:
+    return any(normalize_arabic_text(word) in norm for word in FOLLOW_UP_CONTEXT_KEYWORDS)
 
 
 def detect_requested_aspect(norm: str) -> Optional[str]:
@@ -155,7 +231,14 @@ class ArabicNLPService:
         requested_aspect = detect_requested_aspect(norm)
         used_context = False
         if last_intent:
-            if intent == "unknown" and requested_aspect and not is_legal and not is_out_of_scope:
+            if (
+                intent == "unknown"
+                and not services
+                and not _has_unrelated_topic_cue(norm)
+                and (requested_aspect or _has_follow_up_context_cue(norm))
+                and not is_legal
+                and not is_out_of_scope
+            ):
                 intent = last_intent
                 intent_ar, sector = INTENT_META.get(last_intent, (intent_ar, sector))
                 sub_type = last_sub_type or "general"

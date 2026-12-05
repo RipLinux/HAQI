@@ -33,19 +33,15 @@ def test_ollama_local_provider_generates_without_api_key():
         nonlocal captured_headers, captured_body
         captured_headers = dict(request.headers)
         captured_body = json.loads(request.content.decode("utf-8"))
-        assert request.url == httpx.URL("http://127.0.0.1:11434/v1/chat/completions")
+        assert request.url == httpx.URL("http://127.0.0.1:11434/api/chat")
         return httpx.Response(
             200,
             json={
                 "model": "qwen3.5:2b-q4_K_M",
-                "choices": [
-                    {
-                        "message": {
-                            "role": "assistant",
-                            "content": "يشترط حضور الأطفال بنسبة 80% [E1].",
-                        }
-                    }
-                ],
+                "message": {
+                    "role": "assistant",
+                    "content": "يشترط حضور الأطفال بنسبة 80% [E1].",
+                },
             },
         )
 
@@ -61,7 +57,10 @@ def test_ollama_local_provider_generates_without_api_key():
     assert provider.model_version == "qwen3.5:2b-q4_K_M"
     assert "authorization" not in {k.lower() for k in captured_headers}
     assert captured_body["model"] == "qwen3.5:2b-q4_K_M"
-    assert captured_body["max_tokens"] == 256
+    assert captured_body["stream"] is False
+    assert captured_body["think"] is False
+    assert captured_body["options"]["num_predict"] == 256
+    assert captured_body["options"]["num_ctx"] == 4096
 
 
 def test_ollama_health_check_detects_available_and_missing_models():
