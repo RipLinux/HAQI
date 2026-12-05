@@ -1,691 +1,1462 @@
-"""
-Database Layer & Repository Manager for HAQI (حقي).
-Supports PostgreSQL via SQLAlchemy 2.0 (primary production database configured via DATABASE_URL)
-and automatically falls back to local SQLite persistence when PostgreSQL is offline during local
-development or CI testing. Seeds the verified Egyptian Civil Status knowledge base on startup.
-"""
+"""SQLAlchemy repositories for HAQI's canonical PostgreSQL/SQLite schema."""
 
 import json
-import os
-import sqlite3
-import tempfile
+import math
+import re
 import uuid
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
 
-from app.config import settings
-from app.models import SQLALCHEMY_AVAILABLE, Base
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import delete, func, inspect, or_, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, contains_eager, joinedload, sessionmaker
+
+from app.core.config import get_settings
+from app.db.session import SessionFactory, create_database_engine
+from app.models import (
+    Base,
+    ChatMessageORM,
+    ChatSessionORM,
+    ContradictionFlagORM,
+    DocumentEmbeddingORM,
+    EvaluationRunORM,
+    DocumentContentVersionORM,
+    GovernmentAuthorityORM,
+    OfficialDocumentORM,
+    ServiceChunkORM,
+    SourceReviewEventORM,
+    UserFeedbackORM,
+    UserORM,
+)
 from app.seed_data import OFFICIAL_DOCUMENTS_SEED, SERVICE_CHUNKS_SEED
+from app.source_provenance import (
+    SourceVerificationStatus,
+    authority_metadata_fingerprint,
+    source_metadata_fingerprint,
+)
+from app.source_registry import normalize_official_domain, validate_official_url
+
+
+class SessionOwnershipError(Exception):
+    """Raised when a caller cannot access the addressed conversation."""
 
 
 class DatabaseManager:
-    """Unified Database Manager supporting PostgreSQL (SQLAlchemy) and SQLite fallback."""
+    """Persistence facade using SQLAlchemy sessions for every database operation."""
 
-    def __init__(self, db_path: Optional[str] = None):
-        self.sqlite_path = db_path or settings.sqlite_fallback_path
-        self.engine_type = "sqlite_fallback"
-        self.sa_engine = None
-        self._init_storage()
-        self._migrate_sessions_table()
-        self.seed_initial_data()
-
-    def _get_sqlite_conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.sqlite_path)
-        conn.row_factory = sqlite3.Row
-        return conn
-
-    def _init_storage(self) -> None:
-        if SQLALCHEMY_AVAILABLE:
-            try:
-                from sqlalchemy import create_engine, text
-
-                engine = create_engine(
-                    settings.database_url,
-                    pool_pre_ping=True,
-                    connect_args={"connect_timeout": 2},
-                )
-                with engine.connect() as conn:
-                    conn.execute(text("SELECT 1"))
-                Base.metadata.create_all(bind=engine)
-                self.sa_engine = engine
-                self.engine_type = "postgresql_sqlalchemy"
-                return
-            except Exception:
-                # PostgreSQL server not reachable locally; fall back smoothly to SQLite
-                pass
-
-        schema_ddl = """
-            CREATE TABLE IF NOT EXISTS official_documents (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                doc_code TEXT UNIQUE NOT NULL,
-                title TEXT NOT NULL,
-                authority TEXT NOT NULL,
-                original_url TEXT NOT NULL,
-                publication_date TEXT NOT NULL,
-                last_updated TEXT NOT NULL,
-                service_category TEXT NOT NULL,
-                verification_date TEXT NOT NULL,
-                version TEXT NOT NULL DEFAULT '1.0',
-                is_official_verified INTEGER NOT NULL DEFAULT 1,
-                status TEXT NOT NULL DEFAULT 'active',
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS service_chunks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                chunk_id TEXT UNIQUE NOT NULL,
-                document_id INTEGER NOT NULL,
-                service_slug TEXT NOT NULL,
-                service_name_ar TEXT NOT NULL,
-                sub_type TEXT NOT NULL DEFAULT 'general',
-                intent_tag TEXT NOT NULL,
-                chunk_text TEXT NOT NULL,
-                steps_json TEXT NOT NULL,
-                required_documents_json TEXT NOT NULL,
-                eligibility_criteria_json TEXT NOT NULL,
-                fees_text TEXT,
-                processing_time TEXT,
-                keywords_ar TEXT,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (document_id) REFERENCES official_documents(id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS users (
-                user_id TEXT PRIMARY KEY,
-                role TEXT NOT NULL DEFAULT 'citizen',
-                preferred_dialect TEXT NOT NULL DEFAULT 'ar-EG',
-                created_at TEXT NOT NULL,
-                last_active_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS chat_sessions (
-                session_id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                pending_intent TEXT,
-                pending_service_slug TEXT,
-                last_intent TEXT,
-                last_sub_type TEXT,
-                awaiting_clarification INTEGER NOT NULL DEFAULT 0,
-                clarification_options_json TEXT DEFAULT '[]',
-                is_active INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS chat_messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id TEXT NOT NULL,
-                role TEXT NOT NULL,
-                message_text TEXT NOT NULL,
-                detected_intent TEXT,
-                rewritten_query TEXT,
-                decision_type TEXT,
-                confidence_score REAL DEFAULT 0.0,
-                citations_json TEXT DEFAULT '[]',
-                retrieval_time_ms REAL DEFAULT 0.0,
-                total_latency_ms REAL DEFAULT 0.0,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (session_id) REFERENCES chat_sessions(session_id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS contradiction_flags (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                query_text TEXT NOT NULL,
-                doc_code_a TEXT NOT NULL,
-                doc_code_b TEXT NOT NULL,
-                conflict_description TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending_human_review',
-                resolution_notes TEXT,
-                created_at TEXT NOT NULL,
-                resolved_at TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS user_feedback (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id TEXT NOT NULL,
-                message_id INTEGER,
-                rating INTEGER NOT NULL,
-                is_helpful INTEGER NOT NULL DEFAULT 1,
-                comment TEXT,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS evaluation_runs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                run_id TEXT UNIQUE NOT NULL,
-                dataset_version TEXT NOT NULL,
-                total_cases INTEGER NOT NULL,
-                recall_at_k REAL NOT NULL,
-                mrr REAL NOT NULL,
-                ndcg_at_k REAL NOT NULL,
-                faithfulness REAL NOT NULL,
-                answer_accuracy REAL NOT NULL,
-                citation_precision REAL NOT NULL,
-                abstention_quality REAL NOT NULL,
-                unsupported_claim_rate REAL NOT NULL,
-                avg_retrieval_time_ms REAL NOT NULL,
-                avg_response_latency_ms REAL NOT NULL,
-                detailed_results_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-        """
-        try:
-            conn = self._get_sqlite_conn()
-            conn.executescript(schema_ddl)
-            conn.commit()
-            conn.close()
-        except sqlite3.OperationalError:
-            # Handle filesystems (such as FUSE/WSL/network mounts) that do not support SQLite POSIX file locks
-            self.sqlite_path = os.path.join(tempfile.gettempdir(), "haqi_local.db")
-            conn = self._get_sqlite_conn()
-            conn.executescript(schema_ddl)
-            conn.commit()
-            conn.close()
-
-    def _migrate_sessions_table(self) -> None:
-        """Add conversation-context columns to an EXISTING sqlite file.
-        (CREATE TABLE IF NOT EXISTS never alters a table that already exists.)"""
-        conn = self._get_sqlite_conn()
-        try:
-            cols = {row["name"] for row in conn.execute("PRAGMA table_info(chat_sessions)")}
-            for col in ("last_intent", "last_sub_type"):
-                if col not in cols:
-                    conn.execute(f"ALTER TABLE chat_sessions ADD COLUMN {col} TEXT")
-            conn.commit()
-        finally:
-            conn.close()
-
-    def seed_initial_data(self) -> None:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-
-        doc_id_map: Dict[str, int] = {}
-        for doc in OFFICIAL_DOCUMENTS_SEED:
-            cur.execute(
-                """
-                INSERT OR IGNORE INTO official_documents
-                (doc_code, title, authority, original_url, publication_date, last_updated,
-                 service_category, verification_date, version, is_official_verified, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    doc["doc_code"],
-                    doc["title"],
-                    doc["authority"],
-                    doc["original_url"],
-                    doc["publication_date"],
-                    doc["last_updated"],
-                    doc["service_category"],
-                    doc["verification_date"],
-                    doc["version"],
-                    1 if doc.get("is_official_verified", True) else 0,
-                    doc.get("status", "active"),
-                    now_iso,
-                ),
-            )
-            cur.execute(
-                "SELECT id FROM official_documents WHERE doc_code = ?", (doc["doc_code"],)
-            )
-            row = cur.fetchone()
-            if row:
-                doc_id_map[doc["doc_code"]] = row["id"]
-
-        for chunk in SERVICE_CHUNKS_SEED:
-            doc_id = doc_id_map.get(chunk["doc_code"], 1)
-            cur.execute(
-                """
-                INSERT OR IGNORE INTO service_chunks
-                (chunk_id, document_id, service_slug, service_name_ar, sub_type, intent_tag,
-                 chunk_text, steps_json, required_documents_json, eligibility_criteria_json,
-                 fees_text, processing_time, keywords_ar, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    chunk["chunk_id"],
-                    doc_id,
-                    chunk["service_slug"],
-                    chunk["service_name_ar"],
-                    chunk["sub_type"],
-                    chunk["intent_tag"],
-                    chunk["chunk_text"],
-                    json.dumps(chunk["steps"], ensure_ascii=False),
-                    json.dumps(chunk["required_documents"], ensure_ascii=False),
-                    json.dumps(chunk["eligibility_criteria"], ensure_ascii=False),
-                    chunk["fees_text"],
-                    chunk["processing_time"],
-                    chunk["keywords_ar"],
-                    now_iso,
-                ),
-            )
-
-        conn.commit()
-        conn.close()
-
-    # ------------------------------------------------------------------------
-    # Document & Chunk Queries
-    # ------------------------------------------------------------------------
-    def list_documents(self, service_category: Optional[str] = None) -> List[Dict[str, Any]]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        if service_category:
-            cur.execute(
-                "SELECT * FROM official_documents WHERE service_category = ? ORDER BY id ASC",
-                (service_category,),
-            )
+    def __init__(
+        self,
+        db_path: str | None = None,
+        *,
+        engine: Engine | None = None,
+        session_factory: sessionmaker[Session] | None = None,
+        initialize_schema: bool = False,
+    ) -> None:
+        if engine is not None:
+            self.engine = engine
+        elif db_path is not None:
+            database_path = Path(db_path).resolve()
+            database_path.parent.mkdir(parents=True, exist_ok=True)
+            self.engine = create_database_engine(f"sqlite:///{database_path.as_posix()}")
         else:
-            cur.execute("SELECT * FROM official_documents ORDER BY id ASC")
-        rows = [dict(r) for r in cur.fetchall()]
-        conn.close()
-        for r in rows:
-            r["is_official_verified"] = bool(r["is_official_verified"])
-        return rows
+            self.engine = create_database_engine(get_settings().database_url)
 
-    def create_document(self, doc_data: Dict[str, Any]) -> Dict[str, Any]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-        cur.execute(
-            """
-            INSERT OR REPLACE INTO official_documents
-            (doc_code, title, authority, original_url, publication_date, last_updated,
-             service_category, verification_date, version, is_official_verified, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                doc_data["doc_code"],
-                doc_data["title"],
-                doc_data["authority"],
-                doc_data["original_url"],
-                doc_data["publication_date"],
-                doc_data["last_updated"],
-                doc_data["service_category"],
-                doc_data["verification_date"],
-                doc_data.get("version", "1.0"),
-                1 if doc_data.get("is_official_verified", True) else 0,
-                doc_data.get("status", "active"),
-                now_iso,
-            ),
+        self.session_factory = session_factory or sessionmaker(
+            bind=self.engine, autoflush=False, expire_on_commit=False
         )
-        conn.commit()
-        cur.execute(
-            "SELECT * FROM official_documents WHERE doc_code = ?", (doc_data["doc_code"],)
+        self.engine_type = (
+            "postgresql_sqlalchemy"
+            if self.engine.dialect.name == "postgresql"
+            else "sqlite_sqlalchemy"
         )
-        row = dict(cur.fetchone())
-        row["is_official_verified"] = bool(row["is_official_verified"])
-        conn.close()
+        if initialize_schema:
+            Base.metadata.create_all(bind=self.engine)
+
+    @contextmanager
+    def _session_scope(
+        self, db_session: Session | None = None
+    ) -> Generator[Session, None, None]:
+        if db_session is not None:
+            yield db_session
+            return
+
+        session = self.session_factory()
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def check_connection(self) -> None:
+        with self.engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+    def check_ready(self) -> None:
+        self.check_connection()
+        required_tables = {
+            "alembic_version",
+            "official_documents",
+            "government_authorities",
+            "document_content_versions",
+            "service_chunks",
+            "source_review_events",
+            "document_embeddings",
+            "users",
+            "anonymous_identities",
+            "chat_sessions",
+            "chat_messages",
+            "user_feedback",
+            "contradiction_flags",
+            "evaluation_runs",
+        }
+        existing_tables = set(inspect(self.engine).get_table_names())
+        missing_tables = sorted(required_tables - existing_tables)
+        if missing_tables:
+            raise RuntimeError(
+                "Database schema is not migrated; missing tables: "
+                + ", ".join(missing_tables)
+            )
+        alembic_config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+        expected_revisions = set(
+            ScriptDirectory.from_config(alembic_config).get_heads()
+        )
+        with self.engine.connect() as connection:
+            current_revisions = set(
+                connection.execute(text("SELECT version_num FROM alembic_version"))
+                .scalars()
+                .all()
+            )
+        if current_revisions != expected_revisions:
+            raise RuntimeError("Database migrations are not at the current Alembic head")
+
+    def seed_initial_data(self, db_session: Session | None = None) -> None:
+        """Insert development catalogue fixtures without replacing existing records."""
+        with self._session_scope(db_session) as session:
+            now = datetime.now(timezone.utc)
+            documents: dict[str, OfficialDocumentORM] = {}
+            for seed in OFFICIAL_DOCUMENTS_SEED:
+                document = session.scalar(
+                    select(OfficialDocumentORM).where(
+                        OfficialDocumentORM.doc_code == seed["doc_code"]
+                    )
+                )
+                if document is None:
+                    document = OfficialDocumentORM(
+                        doc_code=seed["doc_code"],
+                        title=seed["title"],
+                        authority=seed["authority"],
+                        original_url=seed["original_url"],
+                        publication_date=seed["publication_date"],
+                        last_updated=seed["last_updated"],
+                        service_category=seed["service_category"],
+                        verification_date="",
+                        version=seed["version"],
+                        is_official_verified=False,
+                        status=seed.get("status", "active"),
+                        created_at=now,
+                        metadata_fingerprint=source_metadata_fingerprint(seed),
+                    )
+                    session.add(document)
+                    session.flush()
+                else:
+                    document.metadata_fingerprint = source_metadata_fingerprint(
+                        self._document_fingerprint_data(document)
+                    )
+                documents[document.doc_code] = document
+
+            for seed in SERVICE_CHUNKS_SEED:
+                exists = session.scalar(
+                    select(ServiceChunkORM.id).where(
+                        ServiceChunkORM.chunk_id == seed["chunk_id"]
+                    )
+                )
+                document = documents.get(seed["doc_code"])
+                if exists is None and document is not None:
+                    session.add(
+                        ServiceChunkORM(
+                            chunk_id=seed["chunk_id"],
+                            document_id=document.id,
+                            service_slug=seed["service_slug"],
+                            service_name_ar=seed["service_name_ar"],
+                            sub_type=seed["sub_type"],
+                            intent_tag=seed["intent_tag"],
+                            chunk_text=seed["chunk_text"],
+                            steps_json=json.dumps(seed["steps"], ensure_ascii=False),
+                            required_documents_json=json.dumps(
+                                seed["required_documents"], ensure_ascii=False
+                            ),
+                            eligibility_criteria_json=json.dumps(
+                                seed["eligibility_criteria"], ensure_ascii=False
+                            ),
+                            fees_text=seed["fees_text"],
+                            processing_time=seed["processing_time"],
+                            keywords_ar=seed["keywords_ar"],
+                            created_at=now,
+                        )
+                    )
+
+    @staticmethod
+    def _apply_source_verification(row: dict[str, Any]) -> dict[str, Any]:
+        review_status = row.pop("review_status", None)
+        reviewed_fingerprint = row.pop("reviewed_source_fingerprint", None)
+        reviewed_content_sha256 = row.get("reviewed_content_sha256")
+        current_fingerprint = source_metadata_fingerprint(row)
+        status = SourceVerificationStatus.PENDING_REVIEW.value
+
+        if review_status and reviewed_fingerprint == current_fingerprint:
+            status = review_status
+        if (
+            row.get("content_sha256") is not None
+            and reviewed_content_sha256 != row.get("content_sha256")
+        ):
+            status = SourceVerificationStatus.PENDING_REVIEW.value
+
+        has_review_evidence = bool(
+            row.get("reviewer_id")
+            and row.get("review_evidence_url")
+            and row.get("review_notes")
+            and row.get("reviewed_at")
+        )
+        if status == SourceVerificationStatus.VERIFIED.value and not has_review_evidence:
+            status = SourceVerificationStatus.PENDING_REVIEW.value
+
+        row["verification_status"] = status
+        row["is_official_verified"] = status == SourceVerificationStatus.VERIFIED.value
+        row["verification_date"] = None
+        if isinstance(row.get("reviewed_at"), datetime):
+            row["reviewed_at"] = row["reviewed_at"].isoformat()
         return row
 
+    @staticmethod
+    def _latest_reviews(
+        session: Session, doc_codes: list[str]
+    ) -> dict[str, SourceReviewEventORM]:
+        if not doc_codes:
+            return {}
+        reviews = session.scalars(
+            select(SourceReviewEventORM)
+            .where(SourceReviewEventORM.doc_code.in_(doc_codes))
+            .order_by(SourceReviewEventORM.id.asc())
+        )
+        return {review.doc_code: review for review in reviews}
+
+    @staticmethod
+    def _document_dict(
+        document: OfficialDocumentORM, review: SourceReviewEventORM | None
+    ) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "id": document.id,
+            "doc_code": document.doc_code,
+            "authority_id": document.authority_id,
+            "authority_fingerprint": document.authority_fingerprint,
+            "title": document.title,
+            "authority": document.authority,
+            "original_url": document.original_url,
+            "document_type": document.document_type,
+            "discovered_at": (
+                document.discovered_at.isoformat()
+                if document.discovered_at
+                else None
+            ),
+            "content_sha256": document.content_sha256,
+            "extraction_quality": json.loads(document.extraction_quality_json or "{}"),
+            "publication_date": document.publication_date,
+            "last_updated": document.last_updated,
+            "service_category": document.service_category,
+            "verification_date": document.verification_date,
+            "version": document.version,
+            "metadata_fingerprint": document.metadata_fingerprint,
+            "is_official_verified": document.is_official_verified,
+            "status": document.status,
+            "created_at": document.created_at,
+            "review_status": review.verification_status if review else None,
+            "reviewer_id": review.reviewer_id if review else None,
+            "review_evidence_url": review.review_evidence_url if review else None,
+            "review_notes": review.review_notes if review else None,
+            "reviewed_source_fingerprint": (
+                review.reviewed_source_fingerprint if review else None
+            ),
+            "reviewed_content_sha256": (
+                review.reviewed_content_sha256 if review else None
+            ),
+            "reviewed_at": review.reviewed_at if review else None,
+        }
+        return DatabaseManager._apply_source_verification(row)
+
+    @staticmethod
+    def _document_fingerprint_data(document: OfficialDocumentORM) -> dict[str, Any]:
+        return {
+            "doc_code": document.doc_code,
+            "authority_id": document.authority_id,
+            "authority_fingerprint": document.authority_fingerprint,
+            "document_type": document.document_type,
+            "title": document.title,
+            "authority": document.authority,
+            "original_url": document.original_url,
+            "publication_date": document.publication_date,
+            "last_updated": document.last_updated,
+            "service_category": document.service_category,
+            "version": document.version,
+        }
+
+    def list_documents(
+        self,
+        service_category: str | None = None,
+        db_session: Session | None = None,
+    ) -> list[dict[str, Any]]:
+        with self._session_scope(db_session) as session:
+            statement = select(OfficialDocumentORM).order_by(OfficialDocumentORM.id.asc())
+            if service_category:
+                statement = statement.where(
+                    OfficialDocumentORM.service_category == service_category
+                )
+            documents = list(session.scalars(statement))
+            reviews = self._latest_reviews(session, [doc.doc_code for doc in documents])
+            return [
+                self._document_dict(document, reviews.get(document.doc_code))
+                for document in documents
+            ]
+
+    def create_document(
+        self, doc_data: dict[str, Any], db_session: Session | None = None
+    ) -> dict[str, Any]:
+        document_type = doc_data.get("document_type", "unknown")
+        if document_type not in {"pdf", "html", "unknown"}:
+            raise ValueError("document_type must be pdf, html, or unknown")
+        with self._session_scope(db_session) as session:
+            document = session.scalar(
+                select(OfficialDocumentORM).where(
+                    OfficialDocumentORM.doc_code == doc_data["doc_code"]
+                )
+            )
+            authority_id = doc_data.get(
+                "authority_id", document.authority_id if document else None
+            )
+            if document is None:
+                document = OfficialDocumentORM(
+                    doc_code=doc_data["doc_code"],
+                    authority_id=authority_id,
+                    title=doc_data["title"],
+                    authority=doc_data["authority"],
+                    original_url=doc_data["original_url"],
+                    document_type=document_type,
+                    publication_date=doc_data.get("publication_date", ""),
+                    last_updated=doc_data.get("last_updated", ""),
+                    service_category=doc_data["service_category"],
+                    verification_date="",
+                    version=doc_data.get("version", "unreported"),
+                    is_official_verified=False,
+                    status=doc_data.get("status", "active"),
+                    created_at=datetime.now(timezone.utc),
+                )
+                session.add(document)
+            else:
+                for field in (
+                    "authority_id",
+                    "title",
+                    "authority",
+                    "original_url",
+                    "document_type",
+                    "publication_date",
+                    "last_updated",
+                    "service_category",
+                    "version",
+                    "status",
+                ):
+                    if field in doc_data:
+                        setattr(document, field, doc_data[field])
+            authority = (
+                session.get(GovernmentAuthorityORM, document.authority_id)
+                if document.authority_id
+                else None
+            )
+            if document.authority_id and authority is None:
+                raise ValueError("authority_id does not identify a registered authority")
+            if authority is not None:
+                if document.authority != authority.name:
+                    raise ValueError("Document authority must match its registered authority")
+                validate_official_url(
+                    document.original_url,
+                    json.loads(authority.official_domains_json),
+                )
+                document.authority_fingerprint = authority_metadata_fingerprint(
+                    self._authority_dict(authority)
+                )
+            else:
+                document.authority_fingerprint = None
+            document.metadata_fingerprint = source_metadata_fingerprint(
+                self._document_fingerprint_data(document)
+            )
+            session.flush()
+            return self._get_document_row(session, doc_data["doc_code"])
+
+    def register_authority(
+        self, authority_data: dict[str, Any], db_session: Session | None = None
+    ) -> dict[str, Any]:
+        authority_id = str(authority_data["authority_id"]).strip()
+        name = str(authority_data["name"]).strip()
+        category = str(authority_data["category"]).strip()
+        if not authority_id or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", authority_id):
+            raise ValueError("authority_id must be a lowercase identifier")
+        if not name or not category:
+            raise ValueError("Authority name and category are required")
+        domains = sorted(
+            {normalize_official_domain(value) for value in authority_data["official_domains"]}
+        )
+        if not domains:
+            raise ValueError("At least one official domain is required")
+        validate_official_url(authority_data["official_portal_url"], domains)
+        evidence_urls = list(authority_data["verification_evidence_urls"])
+        if not evidence_urls:
+            raise ValueError("Authority verification evidence is required")
+        for evidence_url in evidence_urls:
+            validate_official_url(evidence_url, domains)
+        status = authority_data.get("status", "inactive")
+        if status not in {"active", "inactive"}:
+            raise ValueError("Authority status must be active or inactive")
+
+        with self._session_scope(db_session) as session:
+            authority = session.get(GovernmentAuthorityORM, authority_id)
+            previous_fingerprint = (
+                authority_metadata_fingerprint(self._authority_dict(authority))
+                if authority is not None
+                else None
+            )
+            if authority is None:
+                authority = GovernmentAuthorityORM(authority_id=authority_id)
+                session.add(authority)
+            authority.name = name
+            authority.official_domains_json = json.dumps(domains)
+            authority.official_portal_url = authority_data["official_portal_url"]
+            authority.category = category
+            authority.verification_evidence_json = json.dumps(evidence_urls)
+            authority.status = status
+            fingerprint = authority_metadata_fingerprint(
+                {
+                    "authority_id": authority.authority_id,
+                    "name": authority.name,
+                    "official_domains": domains,
+                    "official_portal_url": authority.official_portal_url,
+                    "category": authority.category,
+                    "verification_evidence_urls": evidence_urls,
+                    "status": authority.status,
+                }
+            )
+            documents = session.scalars(
+                select(OfficialDocumentORM).where(
+                    OfficialDocumentORM.authority_id == authority_id
+                )
+            )
+            for document in documents:
+                if (
+                    previous_fingerprint != fingerprint
+                    or document.authority_fingerprint != fingerprint
+                ):
+                    document.authority_fingerprint = fingerprint
+                    document.metadata_fingerprint = source_metadata_fingerprint(
+                        self._document_fingerprint_data(document)
+                    )
+            session.flush()
+            return self._authority_dict(authority)
+
+    @staticmethod
+    def _authority_dict(authority: GovernmentAuthorityORM) -> dict[str, Any]:
+        return {
+            "authority_id": authority.authority_id,
+            "name": authority.name,
+            "official_domains": json.loads(authority.official_domains_json),
+            "official_portal_url": authority.official_portal_url,
+            "category": authority.category,
+            "verification_evidence_urls": json.loads(
+                authority.verification_evidence_json
+            ),
+            "status": authority.status,
+            "verification_fingerprint": authority_metadata_fingerprint(
+                {
+                    "authority_id": authority.authority_id,
+                    "name": authority.name,
+                    "official_domains": json.loads(authority.official_domains_json),
+                    "official_portal_url": authority.official_portal_url,
+                    "category": authority.category,
+                    "verification_evidence_urls": json.loads(
+                        authority.verification_evidence_json
+                    ),
+                    "status": authority.status,
+                }
+            ),
+            "created_at": (
+                authority.created_at.isoformat() if authority.created_at else None
+            ),
+        }
+
+    def list_authorities(
+        self, db_session: Session | None = None
+    ) -> list[dict[str, Any]]:
+        with self._session_scope(db_session) as session:
+            authorities = session.scalars(
+                select(GovernmentAuthorityORM).order_by(
+                    GovernmentAuthorityORM.authority_id
+                )
+            )
+            return [self._authority_dict(authority) for authority in authorities]
+
+    def get_registered_source_for_ingestion(
+        self, doc_code: str, db_session: Session | None = None
+    ) -> dict[str, Any]:
+        with self._session_scope(db_session) as session:
+            document = session.scalar(
+                select(OfficialDocumentORM).where(
+                    OfficialDocumentORM.doc_code == doc_code
+                )
+            )
+            if document is None:
+                raise LookupError(f"Unregistered source document: {doc_code}")
+            authority = (
+                session.get(GovernmentAuthorityORM, document.authority_id)
+                if document.authority_id
+                else None
+            )
+            if authority is None:
+                raise ValueError("Document has no registered government authority")
+            authority_data = self._authority_dict(authority)
+            authority_fingerprint = authority_data["verification_fingerprint"]
+            if document.authority_fingerprint != authority_fingerprint:
+                raise ValueError(
+                    "Document metadata is stale for the current authority registry"
+                )
+            return {
+                "doc_code": document.doc_code,
+                "title": document.title,
+                "original_url": document.original_url,
+                "version": document.version,
+                "document_type": document.document_type,
+                "document_status": document.status,
+                "authority_id": authority.authority_id,
+                "authority_status": authority.status,
+                "authority_fingerprint": authority_fingerprint,
+                "official_domains": json.loads(authority.official_domains_json),
+            }
+
+    def _get_document_row(
+        self, session: Session, doc_code: str
+    ) -> dict[str, Any] | None:
+        document = session.scalar(
+            select(OfficialDocumentORM).where(OfficialDocumentORM.doc_code == doc_code)
+        )
+        if document is None:
+            return None
+        review = session.scalar(
+            select(SourceReviewEventORM)
+            .where(SourceReviewEventORM.doc_code == doc_code)
+            .order_by(SourceReviewEventORM.id.desc())
+            .limit(1)
+        )
+        return self._document_dict(document, review)
+
+    def record_source_review(
+        self,
+        doc_code: str,
+        verification_status: str,
+        reviewer_id: str | None,
+        review_evidence_url: str | None,
+        review_notes: str | None,
+        db_session: Session | None = None,
+    ) -> dict[str, Any] | None:
+        status = getattr(verification_status, "value", verification_status)
+        allowed_statuses = {item.value for item in SourceVerificationStatus}
+        if status not in allowed_statuses:
+            raise ValueError(f"Unsupported source verification status: {status}")
+        if not reviewer_id or not reviewer_id.strip():
+            raise ValueError("A reviewer ID is required for a source review")
+        if not review_notes or not review_notes.strip():
+            raise ValueError("Review notes are required for a source review")
+        if status == SourceVerificationStatus.VERIFIED.value:
+            if not review_evidence_url:
+                raise ValueError("Review evidence is required to verify a source")
+            parsed_url = urlparse(review_evidence_url or "")
+            if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+                raise ValueError("Review evidence URL must use HTTP or HTTPS")
+
+        with self._session_scope(db_session) as session:
+            document = session.scalar(
+                select(OfficialDocumentORM).where(
+                    OfficialDocumentORM.doc_code == doc_code
+                )
+            )
+            if document is None:
+                return None
+            if status == SourceVerificationStatus.VERIFIED.value and document.authority_id:
+                authority = session.get(
+                    GovernmentAuthorityORM, document.authority_id
+                )
+                if authority is None or authority.status != "active":
+                    raise ValueError(
+                        "A document can be verified only while its authority is active"
+                    )
+                domains = json.loads(authority.official_domains_json)
+                validate_official_url(document.original_url, domains)
+                if review_evidence_url:
+                    validate_official_url(review_evidence_url, domains)
+            document_data = self._document_fingerprint_data(document)
+            document.metadata_fingerprint = source_metadata_fingerprint(document_data)
+            session.add(
+                SourceReviewEventORM(
+                    doc_code=doc_code,
+                    verification_status=status,
+                    reviewer_id=reviewer_id.strip(),
+                    review_evidence_url=review_evidence_url,
+                    review_notes=review_notes.strip(),
+                    reviewed_source_fingerprint=source_metadata_fingerprint(document_data),
+                    reviewed_content_sha256=document.content_sha256,
+                    reviewed_at=datetime.now(timezone.utc),
+                )
+            )
+            session.flush()
+            return self._get_document_row(session, doc_code)
+
+    @staticmethod
+    def _chunk_document_dict(
+        chunk: ServiceChunkORM,
+        document: OfficialDocumentORM,
+        review: SourceReviewEventORM | None,
+    ) -> dict[str, Any]:
+        item: dict[str, Any] = {
+            "id": chunk.id,
+            "chunk_id": chunk.chunk_id,
+            "document_id": chunk.document_id,
+            "service_slug": chunk.service_slug,
+            "service_name_ar": chunk.service_name_ar,
+            "sub_type": chunk.sub_type,
+            "intent_tag": chunk.intent_tag,
+            "chunk_text": chunk.chunk_text,
+            "steps_json": chunk.steps_json,
+            "required_documents_json": chunk.required_documents_json,
+            "eligibility_criteria_json": chunk.eligibility_criteria_json,
+            "fees_text": chunk.fees_text,
+            "processing_time": chunk.processing_time,
+            "keywords_ar": chunk.keywords_ar,
+            "page_number": chunk.page_number,
+            "source_content_sha256": chunk.source_content_sha256,
+            "created_at": chunk.created_at,
+            "doc_code": document.doc_code,
+            "doc_title": document.title,
+            "authority_id": document.authority_id,
+            "authority_fingerprint": document.authority_fingerprint,
+            "authority_status": (
+                document.government_authority.status
+                if document.government_authority
+                else None
+            ),
+            "authority": document.authority,
+            "original_url": document.original_url,
+            "document_type": document.document_type,
+            "content_sha256": document.content_sha256,
+            "extraction_quality": json.loads(document.extraction_quality_json or "{}"),
+            "discovered_at": document.discovered_at,
+            "publication_date": document.publication_date,
+            "last_updated": document.last_updated,
+            "service_category": document.service_category,
+            "verification_date": document.verification_date,
+            "version": document.version,
+            "metadata_fingerprint": document.metadata_fingerprint,
+            "is_official_verified": document.is_official_verified,
+            "doc_status": document.status,
+            "review_status": review.verification_status if review else None,
+            "reviewer_id": review.reviewer_id if review else None,
+            "review_evidence_url": review.review_evidence_url if review else None,
+            "review_notes": review.review_notes if review else None,
+            "reviewed_source_fingerprint": (
+                review.reviewed_source_fingerprint if review else None
+            ),
+            "reviewed_content_sha256": (
+                review.reviewed_content_sha256 if review else None
+            ),
+            "reviewed_at": review.reviewed_at if review else None,
+        }
+        item["steps"] = json.loads(item["steps_json"] or "[]")
+        item["required_documents"] = json.loads(item["required_documents_json"] or "[]")
+        item["eligibility_criteria"] = json.loads(
+            item["eligibility_criteria_json"] or "[]"
+        )
+        item = DatabaseManager._apply_source_verification(item)
+        item["metadata_fingerprint"] = document.metadata_fingerprint
+        item["reviewed_source_fingerprint"] = (
+            review.reviewed_source_fingerprint if review else None
+        )
+        return item
+
     def get_all_chunks_with_docs(
-        self, service_category: Optional[str] = None
-    ) -> List[Dict[str, Any]]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        sql = """
-            SELECT
-                c.*,
-                d.doc_code,
-                d.title AS doc_title,
-                d.authority,
-                d.original_url,
-                d.publication_date,
-                d.last_updated,
-                d.service_category,
-                d.verification_date,
-                d.version,
-                d.is_official_verified,
-                d.status AS doc_status
-            FROM service_chunks c
-            JOIN official_documents d ON c.document_id = d.id
-        """
-        params: tuple = ()
-        if service_category:
-            sql += " WHERE d.service_category = ?"
-            params = (service_category,)
-        cur.execute(sql, params)
-        rows = []
-        for r in cur.fetchall():
-            item = dict(r)
-            item["steps"] = json.loads(item["steps_json"])
-            item["required_documents"] = json.loads(item["required_documents_json"])
-            item["eligibility_criteria"] = json.loads(item["eligibility_criteria_json"])
-            item["is_official_verified"] = bool(item["is_official_verified"])
-            rows.append(item)
-        conn.close()
-        return rows
+        self,
+        service_category: str | None = None,
+        db_session: Session | None = None,
+    ) -> list[dict[str, Any]]:
+        with self._session_scope(db_session) as session:
+            statement = (
+                select(ServiceChunkORM, OfficialDocumentORM)
+                .options(joinedload(OfficialDocumentORM.government_authority))
+                .join(
+                    OfficialDocumentORM,
+                    ServiceChunkORM.document_id == OfficialDocumentORM.id,
+                )
+                .order_by(ServiceChunkORM.id.asc())
+            )
+            if service_category:
+                statement = statement.where(
+                    OfficialDocumentORM.service_category == service_category
+                )
+            records = list(session.execute(statement))
+            reviews = self._latest_reviews(
+                session, list({document.doc_code for _, document in records})
+            )
+            rows: list[dict[str, Any]] = []
+            for chunk, document in records:
+                review = reviews.get(document.doc_code)
+                rows.append(self._chunk_document_dict(chunk, document, review))
+            return rows
+
+    def search_semantic_chunks(
+        self,
+        vector: Sequence[float],
+        embedding_model_id: str,
+        dimensions: int,
+        top_k: int = 10,
+        similarity_threshold: float | None = None,
+        db_session: Session | None = None,
+    ) -> list[dict[str, Any]]:
+        from app.modules.retrieval.vector_search.store import validate_vector
+
+        if self.engine.dialect.name != "postgresql":
+            raise RuntimeError("Semantic retrieval requires PostgreSQL with pgvector")
+        if not embedding_model_id.strip():
+            raise ValueError("embedding_model_id must not be empty")
+        if isinstance(dimensions, bool) or not isinstance(dimensions, int) or dimensions < 1:
+            raise ValueError("dimensions must be a positive integer")
+        if not 1 <= top_k <= 100:
+            raise ValueError("top_k must be between 1 and 100")
+        if similarity_threshold is not None and (
+            not math.isfinite(similarity_threshold)
+            or not -1.0 <= similarity_threshold <= 1.0
+        ):
+            raise ValueError("similarity_threshold must be between -1 and 1")
+        query_vector = validate_vector(vector, dimensions)
+
+        latest_reviews = (
+            select(
+                SourceReviewEventORM.doc_code.label("doc_code"),
+                func.max(SourceReviewEventORM.id).label("review_id"),
+            )
+            .group_by(SourceReviewEventORM.doc_code)
+            .subquery()
+        )
+        distance = DocumentEmbeddingORM.embedding.cosine_distance(query_vector)
+        statement = (
+            select(
+                ServiceChunkORM,
+                OfficialDocumentORM,
+                SourceReviewEventORM,
+                distance.label("distance"),
+            )
+            .join(
+                ServiceChunkORM,
+                DocumentEmbeddingORM.chunk_id == ServiceChunkORM.chunk_id,
+            )
+            .join(
+                OfficialDocumentORM,
+                ServiceChunkORM.document_id == OfficialDocumentORM.id,
+            )
+            .outerjoin(
+                GovernmentAuthorityORM,
+                OfficialDocumentORM.authority_id
+                == GovernmentAuthorityORM.authority_id,
+            )
+            .options(contains_eager(OfficialDocumentORM.government_authority))
+            .join(
+                latest_reviews,
+                latest_reviews.c.doc_code == OfficialDocumentORM.doc_code,
+            )
+            .join(
+                SourceReviewEventORM,
+                (SourceReviewEventORM.doc_code == latest_reviews.c.doc_code)
+                & (SourceReviewEventORM.id == latest_reviews.c.review_id),
+            )
+            .where(
+                DocumentEmbeddingORM.embedding_model_id == embedding_model_id,
+                DocumentEmbeddingORM.dimensions == dimensions,
+                func.vector_dims(DocumentEmbeddingORM.embedding) == dimensions,
+                OfficialDocumentORM.status == "active",
+                or_(
+                    OfficialDocumentORM.authority_id.is_(None),
+                    GovernmentAuthorityORM.status == "active",
+                ),
+                OfficialDocumentORM.metadata_fingerprint
+                == SourceReviewEventORM.reviewed_source_fingerprint,
+                SourceReviewEventORM.verification_status
+                == SourceVerificationStatus.VERIFIED.value,
+                SourceReviewEventORM.reviewer_id.is_not(None),
+                func.length(func.trim(SourceReviewEventORM.reviewer_id)) > 0,
+                SourceReviewEventORM.review_evidence_url.is_not(None),
+                func.length(func.trim(SourceReviewEventORM.review_evidence_url)) > 0,
+                SourceReviewEventORM.review_notes.is_not(None),
+                func.length(func.trim(SourceReviewEventORM.review_notes)) > 0,
+                or_(
+                    OfficialDocumentORM.content_sha256.is_(None),
+                    ServiceChunkORM.source_content_sha256
+                    == OfficialDocumentORM.content_sha256,
+                ),
+                or_(
+                    OfficialDocumentORM.content_sha256.is_(None),
+                    SourceReviewEventORM.reviewed_content_sha256
+                    == OfficialDocumentORM.content_sha256,
+                ),
+            )
+            .order_by(distance.asc(), ServiceChunkORM.chunk_id.asc())
+            .limit(top_k)
+        )
+        if similarity_threshold is not None:
+            statement = statement.where((1.0 - distance) >= similarity_threshold)
+
+        with self._session_scope(db_session) as session:
+            results: list[dict[str, Any]] = []
+            for rank, (chunk, document, review, distance_value) in enumerate(
+                session.execute(statement), start=1
+            ):
+                row = self._chunk_document_dict(chunk, document, review)
+                similarity = 1.0 - float(distance_value)
+                row["semantic_score"] = similarity
+                row["rerank_score"] = similarity
+                row["retrieval_rank"] = rank
+                results.append(row)
+            return results
+
+    def persist_ingested_chunks(
+        self,
+        doc_code: str,
+        source_url: str,
+        source_content_sha256: str,
+        chunks: list[dict[str, Any]],
+        db_session: Session | None = None,
+        *,
+        document_type: str = "unknown",
+        extraction_quality: dict[str, Any] | None = None,
+        discovered_at: datetime | None = None,
+        expected_authority_fingerprint: str | None = None,
+    ) -> int:
+        if not re.fullmatch(r"[a-f0-9]{64}", source_content_sha256):
+            raise ValueError("source_content_sha256 must be a SHA-256 hex digest")
+        if document_type not in {"pdf", "html", "unknown"}:
+            raise ValueError("document_type must be pdf, html, or unknown")
+        quality = extraction_quality or {}
+        quality_json = json.dumps(quality, ensure_ascii=False, sort_keys=True)
+
+        with self._session_scope(db_session) as session:
+            document = session.scalar(
+                select(OfficialDocumentORM).where(
+                    OfficialDocumentORM.doc_code == doc_code
+                )
+            )
+            if document is None:
+                raise LookupError(f"Unregistered source document: {doc_code}")
+            if document.original_url != source_url:
+                raise ValueError("Ingestion source URL must match the registered source")
+            if expected_authority_fingerprint is not None:
+                authority = (
+                    session.get(GovernmentAuthorityORM, document.authority_id)
+                    if document.authority_id
+                    else None
+                )
+                if authority is None or authority.status != "active":
+                    raise ValueError("The registered authority became inactive during ingestion")
+                current_authority_fingerprint = authority_metadata_fingerprint(
+                    self._authority_dict(authority)
+                )
+                if current_authority_fingerprint != expected_authority_fingerprint:
+                    raise ValueError("The authority registry changed during ingestion")
+                validate_official_url(
+                    source_url, json.loads(authority.official_domains_json)
+                )
+
+            other_document = session.scalar(
+                select(DocumentContentVersionORM.doc_code)
+                .where(
+                    DocumentContentVersionORM.content_sha256
+                    == source_content_sha256,
+                    DocumentContentVersionORM.doc_code != doc_code,
+                )
+                .limit(1)
+            )
+            if other_document is not None:
+                raise ValueError(
+                    "Exact duplicate content is already registered as "
+                    f"{other_document}"
+                )
+
+            effective_document_type = (
+                document_type
+                if document_type != "unknown"
+                else document.document_type
+            )
+            snapshot = session.scalar(
+                select(DocumentContentVersionORM).where(
+                    DocumentContentVersionORM.doc_code == doc_code,
+                    DocumentContentVersionORM.content_sha256
+                    == source_content_sha256,
+                )
+            )
+            session.query(DocumentContentVersionORM).filter(
+                DocumentContentVersionORM.doc_code == doc_code,
+                DocumentContentVersionORM.is_current.is_(True),
+            ).update({"is_current": False}, synchronize_session=False)
+            if snapshot is None:
+                snapshot = DocumentContentVersionORM(
+                    doc_code=doc_code,
+                    version=document.version,
+                    document_type=effective_document_type,
+                    source_url=source_url,
+                    content_sha256=source_content_sha256,
+                    discovered_at=discovered_at or datetime.now(timezone.utc),
+                    extraction_quality_json=quality_json,
+                    is_current=True,
+                )
+                session.add(snapshot)
+            else:
+                snapshot.is_current = True
+                snapshot.extraction_quality_json = quality_json
+
+            document.content_sha256 = source_content_sha256
+            document.document_type = effective_document_type
+            document.extraction_quality_json = quality_json
+
+            inserted = 0
+            service_slug = re.sub(r"[^a-z0-9-]", "-", doc_code.lower())[:100]
+            for record in chunks:
+                chunk_id = record["chunk_id"]
+                chunk_text = record["chunk_text"]
+                page_number = record["page_number"]
+                if not re.fullmatch(r"[a-f0-9]{64}", chunk_id):
+                    raise ValueError("chunk_id must be a SHA-256 hex digest")
+                if not isinstance(chunk_text, str) or not chunk_text.strip():
+                    raise ValueError("Ingested chunk text must not be empty")
+                if page_number is not None and (
+                    isinstance(page_number, bool)
+                    or not isinstance(page_number, int)
+                    or page_number < 1
+                ):
+                    raise ValueError("page_number must be a positive integer or None")
+
+                existing = session.scalar(
+                    select(ServiceChunkORM).where(
+                        ServiceChunkORM.chunk_id == chunk_id
+                    )
+                )
+                if existing is not None:
+                    if (
+                        existing.document_id != document.id
+                        or existing.chunk_text != chunk_text
+                        or existing.page_number != page_number
+                        or existing.source_content_sha256 != source_content_sha256
+                    ):
+                        raise ValueError("Chunk ID already exists with different content")
+                    continue
+
+                session.add(
+                    ServiceChunkORM(
+                        chunk_id=chunk_id,
+                        document_id=document.id,
+                        service_slug=service_slug or "source-document",
+                        service_name_ar=document.title[:255],
+                        sub_type="general",
+                        intent_tag="source_document",
+                        chunk_text=chunk_text,
+                        steps_json="[]",
+                        required_documents_json="[]",
+                        eligibility_criteria_json="[]",
+                        fees_text="",
+                        processing_time="",
+                        keywords_ar="",
+                        page_number=page_number,
+                        source_content_sha256=source_content_sha256,
+                    )
+                )
+                inserted += 1
+
+            session.flush()
+            return inserted
+
+    def persist_embeddings(
+        self,
+        embedding_model_id: str,
+        dimensions: int,
+        embeddings: list[dict[str, Any]],
+        db_session: Session | None = None,
+    ) -> int:
+        from app.modules.retrieval.vector_search.store import validate_vector
+
+        if not embedding_model_id.strip():
+            raise ValueError("embedding_model_id must not be empty")
+        if (
+            isinstance(dimensions, bool)
+            or not isinstance(dimensions, int)
+            or dimensions < 1
+        ):
+            raise ValueError("dimensions must be a positive integer")
+
+        validated = [
+            (row["chunk_id"], validate_vector(row["embedding"], dimensions))
+            for row in embeddings
+        ]
+        with self._session_scope(db_session) as session:
+            existing_dimensions = session.scalar(
+                select(DocumentEmbeddingORM.dimensions)
+                .where(DocumentEmbeddingORM.embedding_model_id == embedding_model_id)
+                .limit(1)
+            )
+            if existing_dimensions is not None and existing_dimensions != dimensions:
+                raise ValueError(
+                    "Embedding model identity is already stored with another dimension"
+                )
+
+            for chunk_id, vector in validated:
+                chunk = session.scalar(
+                    select(ServiceChunkORM).where(ServiceChunkORM.chunk_id == chunk_id)
+                )
+                if chunk is None:
+                    raise LookupError(f"Cannot embed unknown chunk: {chunk_id}")
+
+                embedding = session.scalar(
+                    select(DocumentEmbeddingORM).where(
+                        DocumentEmbeddingORM.chunk_id == chunk_id,
+                        DocumentEmbeddingORM.embedding_model_id == embedding_model_id,
+                    )
+                )
+                if embedding is None:
+                    embedding = DocumentEmbeddingORM(
+                        id=str(uuid.uuid4()),
+                        chunk_id=chunk_id,
+                        embedding_model_id=embedding_model_id,
+                        dimensions=dimensions,
+                        embedding=vector,
+                    )
+                    session.add(embedding)
+                else:
+                    embedding.dimensions = dimensions
+                    embedding.embedding = vector
+
+            session.flush()
+            return len(validated)
 
     def get_service_by_slug(
-        self, service_slug: str, sub_type: Optional[str] = None
-    ) -> List[Dict[str, Any]]:
-        all_chunks = self.get_all_chunks_with_docs()
-        matches = [c for c in all_chunks if c["service_slug"] == service_slug]
+        self,
+        service_slug: str,
+        sub_type: str | None = None,
+        db_session: Session | None = None,
+    ) -> list[dict[str, Any]]:
+        matches = [
+            chunk
+            for chunk in self.get_all_chunks_with_docs(db_session=db_session)
+            if chunk["service_slug"] == service_slug
+        ]
         if sub_type and sub_type != "general":
-            filtered = [c for c in matches if c["sub_type"] == sub_type]
+            filtered = [chunk for chunk in matches if chunk["sub_type"] == sub_type]
             if filtered:
                 return filtered
         return matches
 
-    # ------------------------------------------------------------------------
-    # User & Session Management (Data Minimization Compliant - Slide 19)
-    # ------------------------------------------------------------------------
-    def ensure_user(self, user_id: str) -> Dict[str, Any]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-        cur.execute(
-            """
-            INSERT OR IGNORE INTO users (user_id, role, preferred_dialect, created_at, last_active_at)
-            VALUES (?, 'citizen', 'ar-EG', ?, ?)
-            """,
-            (user_id, now_iso, now_iso),
-        )
-        cur.execute(
-            "UPDATE users SET last_active_at = ? WHERE user_id = ?", (now_iso, user_id)
-        )
-        conn.commit()
-        cur.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
-        user = dict(cur.fetchone())
-        conn.close()
-        return user
+    def ensure_user(
+        self, user_id: str, db_session: Session | None = None
+    ) -> dict[str, Any]:
+        with self._session_scope(db_session) as session:
+            now = datetime.now(timezone.utc)
+            user = session.get(UserORM, user_id)
+            if user is None:
+                user = UserORM(
+                    user_id=user_id,
+                    role="citizen",
+                    preferred_dialect="ar-EG",
+                    created_at=now,
+                    last_active_at=now,
+                )
+                session.add(user)
+            else:
+                user.last_active_at = now
+            session.flush()
+            return {
+                "user_id": user.user_id,
+                "role": user.role,
+                "preferred_dialect": user.preferred_dialect,
+                "created_at": user.created_at,
+                "last_active_at": user.last_active_at,
+            }
+
+    @staticmethod
+    def _session_dict(session: ChatSessionORM) -> dict[str, Any]:
+        return {
+            "session_id": session.session_id,
+            "user_id": session.user_id,
+            "pending_intent": session.pending_intent,
+            "pending_service_slug": session.pending_service_slug,
+            "last_intent": session.last_intent,
+            "last_sub_type": session.last_sub_type,
+            "awaiting_clarification": bool(session.awaiting_clarification),
+            "clarification_options": json.loads(
+                session.clarification_options_json or "[]"
+            ),
+            "is_active": bool(session.is_active),
+            "created_at": session.created_at,
+            "updated_at": session.updated_at,
+        }
 
     def get_or_create_session(
-        self, user_id: str, session_id: Optional[str] = None
-    ) -> Dict[str, Any]:
-        self.ensure_user(user_id)
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-
-        if session_id:
-            cur.execute(
-                "SELECT * FROM chat_sessions WHERE session_id = ? AND is_active = 1",
-                (session_id,),
+        self,
+        user_id: str,
+        session_id: str | None = None,
+        db_session: Session | None = None,
+        allow_create_session_id: bool = False,
+    ) -> dict[str, Any]:
+        with self._session_scope(db_session) as session:
+            self.ensure_user(user_id, session)
+            if session_id:
+                existing = session.get(ChatSessionORM, session_id)
+                if existing is not None:
+                    if existing.user_id != user_id or not existing.is_active:
+                        raise SessionOwnershipError("Conversation not found")
+                    return self._session_dict(existing)
+                if not allow_create_session_id:
+                    raise SessionOwnershipError("Conversation not found")
+            now = datetime.now(timezone.utc)
+            new_session_id = session_id or uuid.uuid4().hex
+            conversation = ChatSessionORM(
+                session_id=new_session_id,
+                user_id=user_id,
+                pending_intent=None,
+                pending_service_slug=None,
+                awaiting_clarification=False,
+                clarification_options_json="[]",
+                is_active=True,
+                created_at=now,
+                updated_at=now,
             )
-            existing = cur.fetchone()
-            if existing:
-                sess = dict(existing)
-                sess["awaiting_clarification"] = bool(sess["awaiting_clarification"])
-                sess["clarification_options"] = json.loads(
-                    sess["clarification_options_json"] or "[]"
-                )
-                conn.close()
-                return sess
+            session.add(conversation)
+            session.flush()
+            return self._session_dict(conversation)
 
-        new_sid = session_id or f"sess_{uuid.uuid4().hex[:12]}"
-        cur.execute(
-            """
-            INSERT OR REPLACE INTO chat_sessions
-            (session_id, user_id, pending_intent, pending_service_slug, awaiting_clarification,
-             clarification_options_json, is_active, created_at, updated_at)
-            VALUES (?, ?, NULL, NULL, 0, '[]', 1, ?, ?)
-            """,
-            (new_sid, user_id, now_iso, now_iso),
-        )
-        conn.commit()
-        cur.execute("SELECT * FROM chat_sessions WHERE session_id = ?", (new_sid,))
-        sess = dict(cur.fetchone())
-        sess["awaiting_clarification"] = bool(sess["awaiting_clarification"])
-        sess["clarification_options"] = json.loads(
-            sess["clarification_options_json"] or "[]"
-        )
-        conn.close()
-        return sess
+    def _owned_session(
+        self, session: Session, session_id: str, owner_id: str | None
+    ) -> ChatSessionORM:
+        conversation = session.get(ChatSessionORM, session_id)
+        if conversation is None or (
+            owner_id is not None and conversation.user_id != owner_id
+        ):
+            raise SessionOwnershipError("Conversation not found")
+        return conversation
 
     def update_session_clarification(
         self,
         session_id: str,
         awaiting: bool,
-        pending_intent: Optional[str] = None,
-        pending_service_slug: Optional[str] = None,
-        options: Optional[List[str]] = None,
+        pending_intent: str | None = None,
+        pending_service_slug: str | None = None,
+        options: list[str] | None = None,
+        owner_id: str | None = None,
+        db_session: Session | None = None,
     ) -> None:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-        cur.execute(
-            """
-            UPDATE chat_sessions
-            SET awaiting_clarification = ?,
-                pending_intent = ?,
-                pending_service_slug = ?,
-                clarification_options_json = ?,
-                updated_at = ?
-            WHERE session_id = ?
-            """,
-            (
-                1 if awaiting else 0,
-                pending_intent,
-                pending_service_slug,
-                json.dumps(options or [], ensure_ascii=False),
-                now_iso,
-                session_id,
-            ),
-        )
-        conn.commit()
-        conn.close()
+        with self._session_scope(db_session) as session:
+            conversation = self._owned_session(session, session_id, owner_id)
+            conversation.awaiting_clarification = awaiting
+            conversation.pending_intent = pending_intent
+            conversation.pending_service_slug = pending_service_slug
+            conversation.clarification_options_json = json.dumps(
+                options or [], ensure_ascii=False
+            )
+            conversation.updated_at = datetime.now(timezone.utc)
 
     def set_session_context(
-        self, session_id: str, intent: Optional[str], sub_type: Optional[str]
+        self,
+        session_id: str,
+        intent: str | None,
+        sub_type: str | None,
+        owner_id: str | None = None,
+        db_session: Session | None = None,
     ) -> None:
-        """Remember the last answered service so follow-up questions can reuse it."""
-        conn = self._get_sqlite_conn()
-        try:
-            conn.execute(
-                "UPDATE chat_sessions SET last_intent = ?, last_sub_type = ?, updated_at = ? "
-                "WHERE session_id = ?",
-                (intent, sub_type, datetime.utcnow().isoformat(), session_id),
-            )
-            conn.commit()
-        finally:
-            conn.close()
+        with self._session_scope(db_session) as session:
+            conversation = self._owned_session(session, session_id, owner_id)
+            conversation.last_intent = intent
+            conversation.last_sub_type = sub_type
+            conversation.updated_at = datetime.now(timezone.utc)
 
     def log_chat_message(
         self,
         session_id: str,
         role: str,
         message_text: str,
-        detected_intent: Optional[str] = None,
-        rewritten_query: Optional[str] = None,
-        decision_type: Optional[str] = None,
+        detected_intent: str | None = None,
+        rewritten_query: str | None = None,
+        decision_type: str | None = None,
         confidence_score: float = 0.0,
-        citations: Optional[List[Dict[str, Any]]] = None,
+        citations: list[dict[str, Any]] | None = None,
+        generation_metadata: dict[str, Any] | None = None,
         retrieval_time_ms: float = 0.0,
         total_latency_ms: float = 0.0,
+        owner_id: str | None = None,
+        db_session: Session | None = None,
     ) -> int:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-        cur.execute(
-            """
-            INSERT INTO chat_messages
-            (session_id, role, message_text, detected_intent, rewritten_query,
-             decision_type, confidence_score, citations_json, retrieval_time_ms,
-             total_latency_ms, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                session_id,
-                role,
-                message_text,
-                detected_intent,
-                rewritten_query,
-                decision_type,
-                confidence_score,
-                json.dumps(citations or [], ensure_ascii=False),
-                retrieval_time_ms,
-                total_latency_ms,
-                now_iso,
-            ),
-        )
-        msg_id = cur.lastrowid
-        conn.commit()
-        conn.close()
-        return msg_id
+        with self._session_scope(db_session) as session:
+            conversation = self._owned_session(session, session_id, owner_id)
+            message = ChatMessageORM(
+                session_id=session_id,
+                role=role,
+                message_text=message_text,
+                detected_intent=detected_intent,
+                rewritten_query=rewritten_query,
+                decision_type=decision_type,
+                confidence_score=confidence_score,
+                citations_json=json.dumps(citations or [], ensure_ascii=False),
+                generation_metadata_json=json.dumps(
+                    generation_metadata or {}, ensure_ascii=False
+                ),
+                retrieval_time_ms=retrieval_time_ms,
+                total_latency_ms=total_latency_ms,
+                created_at=datetime.now(timezone.utc),
+            )
+            session.add(message)
+            conversation.updated_at = datetime.now(timezone.utc)
+            session.flush()
+            return message.id
 
-    def get_session_history(self, session_id: str) -> Dict[str, Any]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        cur.execute("SELECT * FROM chat_sessions WHERE session_id = ?", (session_id,))
-        sess_row = cur.fetchone()
-        if not sess_row:
-            conn.close()
-            return {}
-        sess = dict(sess_row)
-        sess["awaiting_clarification"] = bool(sess["awaiting_clarification"])
-        sess["is_active"] = bool(sess["is_active"])
-        cur.execute(
-            "SELECT * FROM chat_messages WHERE session_id = ? ORDER BY id ASC",
-            (session_id,),
-        )
-        messages = []
-        for m in cur.fetchall():
-            md = dict(m)
-            md["citations"] = json.loads(md["citations_json"] or "[]")
-            messages.append(md)
-        sess["messages"] = messages
-        conn.close()
-        return sess
+    def get_session_history(
+        self,
+        session_id: str,
+        owner_id: str | None = None,
+        db_session: Session | None = None,
+    ) -> dict[str, Any]:
+        with self._session_scope(db_session) as session:
+            try:
+                conversation = self._owned_session(session, session_id, owner_id)
+            except SessionOwnershipError:
+                return {}
+            result = self._session_dict(conversation)
+            messages = session.scalars(
+                select(ChatMessageORM)
+                .where(ChatMessageORM.session_id == session_id)
+                .order_by(ChatMessageORM.id.asc())
+            )
+            result["messages"] = [
+                {
+                    "id": message.id,
+                    "session_id": message.session_id,
+                    "role": message.role,
+                    "message_text": message.message_text,
+                    "detected_intent": message.detected_intent,
+                    "rewritten_query": message.rewritten_query,
+                    "decision_type": message.decision_type,
+                    "confidence_score": message.confidence_score,
+                    "citations": json.loads(message.citations_json or "[]"),
+                    "generation": json.loads(
+                        message.generation_metadata_json or "{}"
+                    ),
+                    "retrieval_time_ms": message.retrieval_time_ms,
+                    "total_latency_ms": message.total_latency_ms,
+                    "created_at": message.created_at,
+                }
+                for message in messages
+            ]
+            return result
 
-    def delete_session(self, session_id: str) -> bool:
-        """Deletes session messages & deactivates session (Privacy / Data Minimization - Slide 19)."""
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        cur.execute("DELETE FROM chat_messages WHERE session_id = ?", (session_id,))
-        cur.execute("DELETE FROM chat_sessions WHERE session_id = ?", (session_id,))
-        deleted = cur.rowcount > 0
-        conn.commit()
-        conn.close()
-        return deleted
+    def delete_session(
+        self,
+        session_id: str,
+        owner_id: str | None = None,
+        db_session: Session | None = None,
+    ) -> bool:
+        with self._session_scope(db_session) as session:
+            try:
+                self._owned_session(session, session_id, owner_id)
+            except SessionOwnershipError:
+                return False
+            session.execute(
+                delete(UserFeedbackORM).where(UserFeedbackORM.session_id == session_id)
+            )
+            session.execute(
+                delete(ChatMessageORM).where(ChatMessageORM.session_id == session_id)
+            )
+            session.execute(
+                delete(ChatSessionORM).where(ChatSessionORM.session_id == session_id)
+            )
+            return True
 
-    # ------------------------------------------------------------------------
-    # Contradiction Flags, Feedback & Evaluation Runs
-    # ------------------------------------------------------------------------
     def create_contradiction_flag(
         self,
         query_text: str,
         doc_code_a: str,
         doc_code_b: str,
         conflict_description: str,
-    ) -> Dict[str, Any]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-        cur.execute(
-            """
-            INSERT INTO contradiction_flags
-            (query_text, doc_code_a, doc_code_b, conflict_description, status, created_at)
-            VALUES (?, ?, ?, ?, 'pending_human_review', ?)
-            """,
-            (query_text, doc_code_a, doc_code_b, conflict_description, now_iso),
-        )
-        flag_id = cur.lastrowid
-        conn.commit()
-        cur.execute("SELECT * FROM contradiction_flags WHERE id = ?", (flag_id,))
-        row = dict(cur.fetchone())
-        conn.close()
-        return row
+        db_session: Session | None = None,
+    ) -> dict[str, Any]:
+        with self._session_scope(db_session) as session:
+            flag = ContradictionFlagORM(
+                query_text=query_text,
+                doc_code_a=doc_code_a,
+                doc_code_b=doc_code_b,
+                conflict_description=conflict_description,
+                status="pending_human_review",
+                created_at=datetime.now(timezone.utc),
+            )
+            session.add(flag)
+            session.flush()
+            return self._contradiction_dict(flag)
 
-    def list_contradiction_flags(self) -> List[Dict[str, Any]]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        cur.execute("SELECT * FROM contradiction_flags ORDER BY id DESC")
-        rows = [dict(r) for r in cur.fetchall()]
-        conn.close()
-        return rows
+    @staticmethod
+    def _contradiction_dict(flag: ContradictionFlagORM) -> dict[str, Any]:
+        return {
+            "id": flag.id,
+            "query_text": flag.query_text,
+            "doc_code_a": flag.doc_code_a,
+            "doc_code_b": flag.doc_code_b,
+            "conflict_description": flag.conflict_description,
+            "status": flag.status,
+            "resolution_notes": flag.resolution_notes,
+            "created_at": flag.created_at,
+            "resolved_at": flag.resolved_at,
+        }
+
+    def list_contradiction_flags(
+        self, db_session: Session | None = None
+    ) -> list[dict[str, Any]]:
+        with self._session_scope(db_session) as session:
+            flags = session.scalars(
+                select(ContradictionFlagORM).order_by(ContradictionFlagORM.id.desc())
+            )
+            return [self._contradiction_dict(flag) for flag in flags]
 
     def resolve_contradiction_flag(
-        self, flag_id: int, resolution_notes: str, preferred_doc_code: str
-    ) -> Optional[Dict[str, Any]]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-        notes = f"[Preferred: {preferred_doc_code}] {resolution_notes}"
-        cur.execute(
-            """
-            UPDATE contradiction_flags
-            SET status = 'resolved_by_human', resolution_notes = ?, resolved_at = ?
-            WHERE id = ?
-            """,
-            (notes, now_iso, flag_id),
-        )
-        conn.commit()
-        cur.execute("SELECT * FROM contradiction_flags WHERE id = ?", (flag_id,))
-        row = cur.fetchone()
-        conn.close()
-        return dict(row) if row else None
+        self,
+        flag_id: int,
+        resolution_notes: str,
+        preferred_doc_code: str,
+        db_session: Session | None = None,
+    ) -> dict[str, Any] | None:
+        with self._session_scope(db_session) as session:
+            flag = session.get(ContradictionFlagORM, flag_id)
+            if flag is None:
+                return None
+            flag.status = "resolved_by_human"
+            flag.resolution_notes = f"[Preferred: {preferred_doc_code}] {resolution_notes}"
+            flag.resolved_at = datetime.now(timezone.utc)
+            session.flush()
+            return self._contradiction_dict(flag)
 
-    def save_feedback(self, feedback: Dict[str, Any]) -> Dict[str, Any]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-        cur.execute(
-            """
-            INSERT INTO user_feedback (session_id, message_id, rating, is_helpful, comment, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                feedback["session_id"],
-                feedback.get("message_id"),
-                feedback["rating"],
-                1 if feedback.get("is_helpful", True) else 0,
-                feedback.get("comment"),
-                now_iso,
-            ),
-        )
-        fid = cur.lastrowid
-        conn.commit()
-        cur.execute("SELECT * FROM user_feedback WHERE id = ?", (fid,))
-        row = dict(cur.fetchone())
-        row["is_helpful"] = bool(row["is_helpful"])
-        conn.close()
-        return row
+    def save_feedback(
+        self,
+        feedback: dict[str, Any],
+        owner_id: str,
+        db_session: Session | None = None,
+    ) -> dict[str, Any] | None:
+        with self._session_scope(db_session) as session:
+            try:
+                self._owned_session(session, feedback["session_id"], owner_id)
+            except SessionOwnershipError:
+                return None
+            message_id = feedback.get("message_id")
+            if message_id is not None:
+                message = session.get(ChatMessageORM, message_id)
+                if message is None or message.session_id != feedback["session_id"]:
+                    return None
+            row = UserFeedbackORM(
+                session_id=feedback["session_id"],
+                owner_user_id=owner_id,
+                message_id=message_id,
+                rating=feedback["rating"],
+                is_helpful=feedback.get("is_helpful", True),
+                comment=feedback.get("comment"),
+                created_at=datetime.now(timezone.utc),
+            )
+            session.add(row)
+            session.flush()
+            return {
+                "id": row.id,
+                "session_id": row.session_id,
+                "owner_user_id": row.owner_user_id,
+                "message_id": row.message_id,
+                "rating": row.rating,
+                "is_helpful": bool(row.is_helpful),
+                "comment": row.comment,
+                "created_at": row.created_at,
+            }
 
-    def save_evaluation_run(self, summary: Dict[str, Any]) -> None:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        now_iso = datetime.utcnow().isoformat()
-        cur.execute(
-            """
-            INSERT OR REPLACE INTO evaluation_runs
-            (run_id, dataset_version, total_cases, recall_at_k, mrr, ndcg_at_k,
-             faithfulness, answer_accuracy, citation_precision, abstention_quality,
-             unsupported_claim_rate, avg_retrieval_time_ms, avg_response_latency_ms,
-             detailed_results_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                summary["run_id"],
-                summary["dataset_version"],
-                summary["total_cases"],
-                summary["recall_at_k"],
-                summary["mrr"],
-                summary["ndcg_at_k"],
-                summary["faithfulness"],
-                summary["answer_accuracy"],
-                summary["citation_precision"],
-                summary["abstention_quality"],
-                summary["unsupported_claim_rate"],
-                summary["avg_retrieval_time_ms"],
-                summary["avg_response_latency_ms"],
-                json.dumps(summary.get("case_results", []), ensure_ascii=False),
-                now_iso,
-            ),
-        )
-        conn.commit()
-        conn.close()
+    def save_evaluation_run(
+        self, summary: dict[str, Any], db_session: Session | None = None
+    ) -> None:
+        with self._session_scope(db_session) as session:
+            run = session.scalar(
+                select(EvaluationRunORM).where(
+                    EvaluationRunORM.run_id == summary["run_id"]
+                )
+            )
+            values = {
+                "dataset_version": summary["dataset_version"],
+                "total_cases": summary["total_cases"],
+                "recall_at_k": summary["recall_at_k"],
+                "mrr": summary["mrr"],
+                "ndcg_at_k": summary["ndcg_at_k"],
+                "faithfulness": summary["faithfulness"],
+                "answer_accuracy": summary["answer_accuracy"],
+                "citation_precision": summary["citation_precision"],
+                "abstention_quality": summary["abstention_quality"],
+                "unsupported_claim_rate": summary["unsupported_claim_rate"],
+                "avg_retrieval_time_ms": summary["avg_retrieval_time_ms"],
+                "avg_response_latency_ms": summary["avg_response_latency_ms"],
+                "detailed_results_json": json.dumps(
+                    summary.get("case_results", []), ensure_ascii=False
+                ),
+            }
+            if run is None:
+                run = EvaluationRunORM(
+                    run_id=summary["run_id"],
+                    created_at=datetime.now(timezone.utc),
+                    **values,
+                )
+                session.add(run)
+            else:
+                for key, value in values.items():
+                    setattr(run, key, value)
 
-    def get_latest_evaluation_run(self) -> Optional[Dict[str, Any]]:
-        conn = self._get_sqlite_conn()
-        cur = conn.cursor()
-        cur.execute("SELECT * FROM evaluation_runs ORDER BY id DESC LIMIT 1")
-        row = cur.fetchone()
-        conn.close()
-        if not row:
-            return None
-        d = dict(row)
-        d["case_results"] = json.loads(d["detailed_results_json"] or "[]")
-        return d
+    def get_latest_evaluation_run(
+        self, db_session: Session | None = None
+    ) -> dict[str, Any] | None:
+        with self._session_scope(db_session) as session:
+            run = session.scalar(
+                select(EvaluationRunORM).order_by(EvaluationRunORM.id.desc()).limit(1)
+            )
+            if run is None:
+                return None
+            result = {
+                "id": run.id,
+                "run_id": run.run_id,
+                "dataset_version": run.dataset_version,
+                "total_cases": run.total_cases,
+                "recall_at_k": run.recall_at_k,
+                "mrr": run.mrr,
+                "ndcg_at_k": run.ndcg_at_k,
+                "faithfulness": run.faithfulness,
+                "answer_accuracy": run.answer_accuracy,
+                "citation_precision": run.citation_precision,
+                "abstention_quality": run.abstention_quality,
+                "unsupported_claim_rate": run.unsupported_claim_rate,
+                "avg_retrieval_time_ms": run.avg_retrieval_time_ms,
+                "avg_response_latency_ms": run.avg_response_latency_ms,
+                "detailed_results_json": run.detailed_results_json,
+                "created_at": run.created_at,
+            }
+            result["case_results"] = json.loads(run.detailed_results_json or "[]")
+            return result
 
 
-db_manager = DatabaseManager()
+db_manager = DatabaseManager(session_factory=SessionFactory)

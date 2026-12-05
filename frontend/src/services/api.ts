@@ -13,6 +13,7 @@ const API_URL = import.meta.env.VITE_API_URL ?.replace(/\/$/, "") || "/api/v1";
 export async function sendChat(request: ChatRequest): Promise<ChatResponse> {
   const response = await fetch(`${API_URL}/chat`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
   });
@@ -67,6 +68,7 @@ export async function checkEligibility(slug: string, request: EligibilityRequest
 export async function submitFeedback(sessionId: string, helpful: boolean): Promise<void> {
   const response = await fetch(`${API_URL}/feedback`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id: sessionId, rating: helpful ? 5 : 1, is_helpful: helpful }),
   });
@@ -74,6 +76,9 @@ export async function submitFeedback(sessionId: string, helpful: boolean): Promi
 }
 
 export async function deleteSession(sessionId: string): Promise<void> {
-  const response = await fetch(`${API_URL}/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+  const response = await fetch(`${API_URL}/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
   if (!response.ok && response.status !== 404) throw new Error("Could not delete session");
 }

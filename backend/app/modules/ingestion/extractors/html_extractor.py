@@ -4,13 +4,12 @@ from pathlib import Path
 from bs4 import BeautifulSoup
 
 
-def extract_html(file_path: str) -> dict:
+def extract_html(file_path: str, *, content: str | None = None) -> dict:
     path = Path(file_path)
 
-    html = path.read_text(
-        encoding="utf-8",
-        errors="replace",
-    )
+    html = content
+    if html is None:
+        html = path.read_text(encoding="utf-8", errors="replace")
 
     soup = BeautifulSoup(html, "lxml")
 

@@ -14,6 +14,8 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from sqlalchemy.orm import Session
+
 from app.config import settings
 from app.database import db_manager
 from app.schemas import EvidenceValidationReport, NLPAnalysisResult
@@ -28,6 +30,7 @@ class EvidenceValidationService:
         nlp_result: NLPAnalysisResult,
         retrieved_chunks: list[dict[str, Any]],
         proposed_answer: str | None = None,
+        db_session: Session | None = None,
     ) -> EvidenceValidationReport:
         # 1. Guardrail: Legal Fatwa / Litigation Strategy Request -> Immediate Safe Abstention (Slide 19)
         if nlp_result.is_legal_opinion_request:
@@ -97,7 +100,7 @@ class EvidenceValidationService:
 
         # Pillar 4: كشف التعارض (Contradiction Detection across chunks of same service/subtype)
         contradiction_detected, contradiction_details = self._detect_contradictions(
-            nlp_result.original_text, retrieved_chunks
+            nlp_result.original_text, retrieved_chunks, db_session=db_session
         )
 
         # Grounding Score calculation (verifies proposed answer or chunk completeness)
@@ -183,7 +186,10 @@ class EvidenceValidationService:
             return "verified_up_to_date"
 
     def _detect_contradictions(
-        self, query_text: str, chunks: list[dict[str, Any]]
+        self,
+        query_text: str,
+        chunks: list[dict[str, Any]],
+        db_session: Session | None = None,
     ) -> tuple[bool, str | None]:
         """Detects if two high-scoring chunks for the exact same intent & subtype contradict on fees or steps."""
         if len(chunks) < 2:
@@ -205,6 +211,7 @@ class EvidenceValidationService:
                     doc_code_a=first.get("doc_code", "DOC-A"),
                     doc_code_b=second.get("doc_code", "DOC-B"),
                     conflict_description=desc,
+                    db_session=db_session,
                 )
                 return True, desc
         return False, None
@@ -280,13 +287,31 @@ class EvidenceValidationService:
         self,
         top_chunk: dict[str, Any],
         proposed_answer: str,
+        evidence_chunks: list[dict[str, Any]] | None = None,
     ) -> bool:
         """Validate generated-answer grounding without rerunning safety checks."""
-        if self._has_unsupported_numeric_claim(top_chunk, proposed_answer):
+        grounding_source = dict(top_chunk)
+        if evidence_chunks:
+            for field in ("chunk_text", "service_name_ar", "authority"):
+                grounding_source[field] = " ".join(
+                    str(chunk.get(field) or "") for chunk in evidence_chunks
+                )
+            for field in ("fees_text", "processing_time"):
+                grounding_source[field] = " ".join(
+                    str(chunk.get(field) or "") for chunk in evidence_chunks
+                )
+            for field in ("steps", "required_documents"):
+                grounding_source[field] = [
+                    item
+                    for chunk in evidence_chunks
+                    for item in (chunk.get(field) or [])
+                ]
+
+        if self._has_unsupported_numeric_claim(grounding_source, proposed_answer):
             return False
 
         score = self._compute_generated_answer_grounding_score(
-            top_chunk,
+            grounding_source,
             proposed_answer,
         )
         return score >= settings.min_grounding_score

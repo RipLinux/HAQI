@@ -7,6 +7,7 @@ import { getServices } from "../services/api";
 import type { ApiService } from "../types/api";
 import type { GovernmentService } from "../types/domain";
 import { sampleQuestions } from "../data/services";
+import { aggregateServiceVerificationStatus } from "../utils/sourceVerification";
 
 const serviceNames: Record<string, string> = {
   "birth-certificate": "استخراج شهادة ميلاد مميكنة",
@@ -47,6 +48,7 @@ function createServiceCards(apiServices: ApiService[]): GovernmentService[] {
           ? "إصدار بطاقة الرقم القومي أو تجديدها أو استخراج بدل فاقد أو تالف."
           : "اعرف الخطوات والمستندات المطلوبة والجهة المسؤولة عن الخدمة.",
       status: "متاح",
+      verificationStatus: aggregateServiceVerificationStatus(records),
     };
   });
 }

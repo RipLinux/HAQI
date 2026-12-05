@@ -72,7 +72,6 @@ function Assistant() {
     try {
       const response = await sendChat({
         question,
-        user_id: "guest_user",
         session_id: sessionId,
         service_category: null,
       });
@@ -401,11 +400,11 @@ function Assistant() {
                                     </>
                                   )}
 
-                                  {citation.verification_date && (
+                                  {citation.reviewed_at && (
                                     <small>
                                       {" "}
-                                      — تاريخ التحقق:{" "}
-                                      {citation.verification_date}
+                                      — تاريخ تسجيل المراجعة البشرية:{" "}
+                                      {citation.reviewed_at}
                                     </small>
                                   )}
                                 </p>

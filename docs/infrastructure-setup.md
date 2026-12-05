@@ -1,8 +1,9 @@
 # Infrastructure setup
 
-`compose.yaml` runs PostgreSQL with pgvector, MLflow, the backend, and the
-frontend on the default Compose network. Containers use `postgres` and `mlflow`
-as internal hostnames; host applications use `localhost`.
+`compose.yaml` is the local integration stack: PostgreSQL with pgvector,
+MLflow, the backend, and the frontend on the default Compose network.
+Containers use `postgres` and `mlflow` as internal hostnames; host applications
+use `localhost`.
 
 PostgreSQL persists to the named `postgres_data` volume and enables `vector`
 from `docker/postgres/init/001-enable-pgvector.sql`. Initialization scripts run
@@ -25,3 +26,17 @@ docker compose ps
 docker compose logs postgres
 docker compose logs mlflow
 ```
+
+The backend waits for PostgreSQL health, runs `alembic upgrade head`, and then
+starts FastAPI. Its `/api/v1/ready` endpoint verifies database connectivity,
+required tables, and that the schema is at the current Alembic revision.
+Do not run `alembic downgrade` against an adopted database; the baseline
+migration intentionally refuses downgrade to protect existing data.
+
+For production, set `ENVIRONMENT=production`, use PostgreSQL with pgvector,
+set `ANONYMOUS_COOKIE_SECURE=true`, and configure `CORS_ORIGINS` to the exact
+HTTPS frontend origins. Production startup rejects SQLite and insecure
+anonymous-identity cookies. Local HTTP development may use
+`ANONYMOUS_COOKIE_SECURE=false`; do not reuse that setting in production.
+Keep database credentials in an untracked environment file or deployment
+secret store.

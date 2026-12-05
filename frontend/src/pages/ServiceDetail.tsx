@@ -4,6 +4,7 @@ import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import { getServiceDetails } from "../services/api";
 import { useSavedServices } from "../utils/savedServices";
+import { verificationLabels } from "../utils/sourceVerification";
 import type { ApiProcedure } from "../types/api";
 
 const subtypeNames: Record<string, string> = {
@@ -117,8 +118,8 @@ function ServiceDetail() {
   const reportUrl = new URL("https://github.com/RipLinux/HAQI/issues/new");
   reportUrl.searchParams.set("title", `مراجعة معلومة — ${serviceName}`);
   reportUrl.searchParams.set("body", `رابط الإجراء: ${shareUrl.href}\nكود المصدر: ${procedure.doc_code || "غير مسجل"}\n\nالمعلومة اللي محتاجة مراجعة:\n\nالمصدر الرسمي البديل (لو متاح):\n`);
-  const sourceNote = procedure.verification_date && procedure.is_official_verified
-    ? `تاريخ التحقق ${procedure.verification_date}`
+  const sourceNote = procedure.verification_status === "verified"
+    ? `آخر مراجعة مسجلة ${procedure.reviewed_at || "غير مسجل"}`
     : "راجعي الجهة الرسمية للتأكيد";
   const subtypeName =
     subtypeNames[procedure.sub_type] ?? procedure.sub_type;
@@ -137,10 +138,12 @@ function ServiceDetail() {
           <h1>{serviceName}</h1>
           <p>{procedure.chunk_text}</p>
 
-          {procedure.is_official_verified ? (
-            <Badge kind="verified">تم التحقق من المصدر الرسمي</Badge>
+          {procedure.verification_status === "verified" ? (
+            <Badge kind="verified">{verificationLabels.verified}</Badge>
           ) : (
-            <Badge kind="warning">المعلومات تحتاج إلى مراجعة المصدر الرسمي</Badge>
+            <Badge kind="warning">
+              {verificationLabels[procedure.verification_status] ?? "حالة المصدر غير معروفة"}
+            </Badge>
           )}
           <div className="tool-links">
             <button
@@ -284,8 +287,8 @@ function ServiceDetail() {
                 {procedure.last_updated || "غير محدد"}
               </p>
               <p>
-                <b>تاريخ التحقق: </b>
-                {procedure.verification_date || "غير محدد"}
+                <b>آخر مراجعة مسجلة: </b>
+                {procedure.reviewed_at || "غير محدد"}
               </p>
               {/^https?:\/\//i.test(procedure.original_url ?? "") && (
                 <a

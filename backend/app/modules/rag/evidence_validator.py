@@ -57,6 +57,16 @@ class EvidenceValidator:
                 "The answer contains no verifiable evidence references."
             )
 
+        sentences = [
+            sentence.strip()
+            for sentence in re.split(r"(?<=[.!?\u061f\u06d4])\s+|\n+", answer_text)
+            if sentence.strip()
+        ]
+        if any(not EVIDENCE_PATTERN.search(sentence) for sentence in sentences):
+            return self._abstain(
+                "Every answer sentence must include a verifiable evidence reference."
+            )
+
         unique_ids = list(dict.fromkeys(evidence_ids))
 
         if not context.chunks:

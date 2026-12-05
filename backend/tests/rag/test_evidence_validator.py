@@ -83,6 +83,17 @@ def test_rejects_answer_without_references(context):
     assert result.answer.abstained is True
 
 
+def test_rejects_uncited_factual_sentence_when_another_sentence_is_cited(context):
+    result = EvidenceValidator().validate(
+        "An ID is required [E1]. Applications are always free.",
+        context,
+    )
+
+    assert result.valid is False
+    assert result.answer.abstained is True
+    assert result.answer.citations == []
+
+
 def test_rejects_empty_answer(context):
     result = EvidenceValidator().validate("", context)
 

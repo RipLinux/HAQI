@@ -9,12 +9,15 @@ description = "HAQI backend foundation"
 requires-python = ">=3.11"
 dependencies = [
   "alembic>=1.13,<2",
-  "asyncpg>=0.29,<1",
+  "beautifulsoup4>=4.12,<5",
   "fastapi>=0.115,<1",
+  "lxml>=5,<7",
   "openai>=1.30.0,<3.0.0",
   "pgvector>=0.3,<1",
+  "psycopg2-binary>=2.9,<3",
   "pydantic-settings>=2.6,<3",
-  "sqlalchemy[asyncio]>=2.0,<3",
+  "pymupdf>=1.24,<2",
+  "sqlalchemy>=2.0,<3",
   "uvicorn[standard]>=0.32,<1",
 ]
 

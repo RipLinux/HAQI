@@ -19,7 +19,8 @@ SAMPLE_SERVICES: list[dict] = [
         "original_url": "https://digital.gov.eg/categories/civil-status/national-id",
         "publication_date": "2024-06-15",
         "version": "3.2",
-        "is_official_verified": True,
+        "is_official_verified": False,
+        "verification_status": "pending_review",
         "doc_status": "active",
         "steps": [
             "\u062a\u062c\u0647\u064a\u0632 \u0627\u0644\u0645\u0633\u062a\u0646\u062f\u0627\u062a \u0648\u0627\u0633\u062a\u0645\u0627\u0631\u0629 \u0627\u0644\u062e\u062f\u0645\u0629 \u0627\u0644\u0645\u0639\u062a\u0645\u062f\u0629.",
@@ -37,7 +38,7 @@ SAMPLE_SERVICES: list[dict] = [
         "processing_time": "\u0645\u0646 \u064a\u0648\u0645\u064a\u0646 \u0625\u0644\u0649 15 \u064a\u0648\u0645\u0627\u064b \u062d\u0633\u0628 \u0646\u0648\u0639 \u0627\u0644\u0627\u0633\u062a\u0645\u0627\u0631\u0629.",
         "source_url": "https://digital.gov.eg/categories/civil-status/national-id",
         "last_updated": "2025-09-10",
-        "verification_date": "2026-01-15",
+        "verification_date": None,
     },
     {
         "id": 2,
@@ -55,7 +56,8 @@ SAMPLE_SERVICES: list[dict] = [
         "original_url": "https://cso.moi.gov.eg/services/certificates-guide",
         "publication_date": "2024-03-01",
         "version": "2.4",
-        "is_official_verified": True,
+        "is_official_verified": False,
+        "verification_status": "pending_review",
         "doc_status": "active",
         "steps": [
             "\u062a\u062d\u062f\u064a\u062f \u0628\u064a\u0627\u0646\u0627\u062a \u0635\u0627\u062d\u0628 \u0627\u0644\u0634\u0647\u0627\u062f\u0629 \u0648\u0627\u0633\u0645 \u0627\u0644\u0623\u0645.",
@@ -73,7 +75,7 @@ SAMPLE_SERVICES: list[dict] = [
         "processing_time": "\u0641\u0648\u0631\u064a \u0645\u0646 \u0627\u0644\u0633\u062c\u0644\u0627\u062a \u0623\u0648 \u062e\u0644\u0627\u0644 \u0623\u064a\u0627\u0645 \u0628\u0627\u0644\u0634\u062d\u0646.",
         "source_url": "https://cso.moi.gov.eg/services/certificates-guide",
         "last_updated": "2025-08-20",
-        "verification_date": "2026-01-15",
+        "verification_date": None,
     },
     {
         "id": 3,
@@ -91,7 +93,8 @@ SAMPLE_SERVICES: list[dict] = [
         "original_url": "https://cso.moi.gov.eg/services/certificates-guide",
         "publication_date": "2024-03-01",
         "version": "2.4",
-        "is_official_verified": True,
+        "is_official_verified": False,
+        "verification_status": "pending_review",
         "doc_status": "active",
         "steps": [
             "\u062a\u062c\u0647\u064a\u0632 \u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0623\u0633\u0631\u0629 \u0648\u0648\u062b\u0627\u0626\u0642 \u0627\u0644\u0632\u0648\u0627\u062c \u0623\u0648 \u0627\u0644\u0645\u064a\u0644\u0627\u062f \u0627\u0644\u0645\u0637\u0644\u0648\u0628\u0629.",
@@ -109,7 +112,7 @@ SAMPLE_SERVICES: list[dict] = [
         "processing_time": "\u0639\u062f\u0629 \u0623\u064a\u0627\u0645 \u062d\u0633\u0628 \u0627\u0644\u0633\u062c\u0644 \u0627\u0644\u0645\u062f\u0646\u064a.",
         "source_url": "https://cso.moi.gov.eg/services/certificates-guide",
         "last_updated": "2025-08-20",
-        "verification_date": "2026-01-15",
+        "verification_date": None,
     },
     {
         "id": 4,
@@ -127,7 +130,8 @@ SAMPLE_SERVICES: list[dict] = [
         "original_url": "https://digital.gov.eg/categories/notary-services/power-of-attorney",
         "publication_date": "2024-05-10",
         "version": "1.8",
-        "is_official_verified": True,
+        "is_official_verified": False,
+        "verification_status": "pending_review",
         "doc_status": "active",
         "steps": [
             "\u062a\u062d\u062f\u064a\u062f \u0646\u0648\u0639 \u0627\u0644\u062a\u0648\u0643\u064a\u0644 \u0648\u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0645\u0648\u0643\u0644 \u0648\u0627\u0644\u0648\u0643\u064a\u0644.",
@@ -145,7 +149,7 @@ SAMPLE_SERVICES: list[dict] = [
         "processing_time": "\u064a\u062a\u0645 \u0625\u0646\u062c\u0627\u0632\u0647 \u0641\u064a \u0646\u0641\u0633 \u0627\u0644\u064a\u0648\u0645 \u0627\u0644\u0645\u062d\u062f\u062f.",
         "source_url": "https://digital.gov.eg/categories/notary-services/power-of-attorney",
         "last_updated": "2025-10-05",
-        "verification_date": "2026-01-15",
+        "verification_date": None,
     },
     {
         "id": 5,
@@ -163,7 +167,8 @@ SAMPLE_SERVICES: list[dict] = [
         "original_url": "https://www.moss.gov.eg/ar-eg/Pages/program-details-takaful.aspx",
         "publication_date": "2024-01-20",
         "version": "2.1",
-        "is_official_verified": True,
+        "is_official_verified": False,
+        "verification_status": "pending_review",
         "doc_status": "active",
         "steps": [
             "\u0627\u0644\u062a\u0648\u062c\u0647 \u0625\u0644\u0649 \u0627\u0644\u0648\u062d\u062f\u0629 \u0627\u0644\u0627\u062c\u062a\u0645\u0627\u0639\u064a\u0629 \u0627\u0644\u062a\u0627\u0628\u0639\u0629 \u0644\u0645\u062d\u0644 \u0627\u0644\u0625\u0642\u0627\u0645\u0629.",
@@ -181,7 +186,7 @@ SAMPLE_SERVICES: list[dict] = [
         "processing_time": "\u064a\u062e\u0636\u0639 \u0644\u0644\u0628\u062d\u062b \u0627\u0644\u0627\u062c\u062a\u0645\u0627\u0639\u064a \u0648\u0627\u0644\u0645\u0631\u0627\u062c\u0639\u0629 \u0627\u0644\u0645\u0639\u062a\u0645\u062f\u0629.",
         "source_url": "https://www.moss.gov.eg/ar-eg/Pages/program-details-takaful.aspx",
         "last_updated": "2025-11-01",
-        "verification_date": "2026-01-15",
+        "verification_date": None,
     },
 ]
 

@@ -19,7 +19,7 @@ def _validate_texts(texts: Sequence[str]) -> None:
 class FakeEmbeddingProvider:
     """Deterministic, offline provider for unit tests and local plumbing."""
 
-    def __init__(self, dimension: int = 32, model_id: str = "fake-hash-v1") -> None:
+    def __init__(self, dimension: int, model_id: str = "fake-hash-v1") -> None:
         if dimension < 1:
             raise ValueError("Embedding dimension must be positive")
         self.dimension = dimension
@@ -62,7 +62,9 @@ class SentenceTransformerProvider:
                     "Install the optional sentence-transformers dependency to use this provider"
                 ) from exc
             self._model = sentence_transformers.SentenceTransformer(
-                self.model_id, device=self.device
+                self.model_id,
+                device=self.device,
+                model_kwargs={"local_files_only": True},
             )
         return self._model
 

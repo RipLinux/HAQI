@@ -6,6 +6,10 @@
 class MockLLMProvider:
     """Deterministic provider that does not require an API key."""
 
+    provider_id = "test-mock"
+    model_id = "deterministic-test-provider"
+    model_version = "test"
+
     def __init__(self, response: str = "Mock answer.") -> None:
         self.response = response
         self.last_system_prompt: str | None = None

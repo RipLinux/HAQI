@@ -4,6 +4,7 @@ import Badge from "../components/common/Badge";
 import { disclaimer } from "../data/services";
 import { getDocuments } from "../services/api";
 import type { OfficialDocument } from "../types/api";
+import { verificationLabels } from "../utils/sourceVerification";
 
 export default function Sources() {
   const [documents, setDocuments] = useState<OfficialDocument[] | null>(null);
@@ -23,7 +24,10 @@ export default function Sources() {
       <main className="page wrap">
         <div className="page-intro">
           <h1>المصادر والموثوقية</h1>
-          <p>راجعي الجهة الناشرة وحالة التحقق وتاريخ المراجعة لكل مصدر مسجل في حقي.</p>
+          <p>
+            راجعي الجهة الناشرة وحالة التحقق لكل مصدر. لا يظهر المصدر على أنه موثّق إلا
+            بعد تسجيل مراجعة بشرية ودليلها.
+          </p>
         </div>
         <section aria-labelledby="source-register">
           <h2 id="source-register">سجل المصادر</h2>
@@ -43,12 +47,21 @@ export default function Sources() {
             <ul className="source-register">
               {documents.map((document) => (
                 <li className="panel" key={document.doc_code}>
-                  <Badge kind={document.is_official_verified ? "verified" : "warning"}>
-                    {document.is_official_verified ? "مصدر رسمي موثّق" : "بحاجة إلى تحقق"}
+                  <Badge kind={document.verification_status === "verified" ? "verified" : "warning"}>
+                    {verificationLabels[document.verification_status]}
                   </Badge>
                   <h3>{document.title}</h3>
                   <p>{document.authority} · {document.service_category}</p>
-                  <p>تاريخ التحقق {document.verification_date || "غير مسجل"}</p>
+                  <p>آخر مراجعة مسجلة {document.reviewed_at || "غير مسجل"}</p>
+                  {document.reviewer_id && <p>المراجع المسجل: {document.reviewer_id}</p>}
+                  {document.review_notes && <p>ملاحظات المراجعة: {document.review_notes}</p>}
+                  {document.review_evidence_url && (
+                    <p>
+                      <a href={document.review_evidence_url} target="_blank" rel="noreferrer">
+                        دليل المراجعة
+                      </a>
+                    </p>
+                  )}
                   <p>آخر تحديث {document.last_updated || "غير مسجل"} · الإصدار {document.version}</p>
                   {/^https?:\/\//i.test(document.original_url) && (
                     <a className="outline-btn" href={document.original_url} target="_blank" rel="noreferrer">فتح المصدر</a>

@@ -1,9 +1,14 @@
 ﻿export type ChatRequest = {
   question: string;
-  user_id?: string;
   session_id?: string | null;
   service_category?: string | null;
 };
+
+export type SourceVerificationStatus =
+  | "verified"
+  | "pending_review"
+  | "rejected"
+  | "outdated";
 
 export type Citation = {
   doc_code: string;
@@ -11,9 +16,12 @@ export type Citation = {
   authority: string;
   original_url: string;
   last_updated?: string;
-  verification_date?: string;
+  verification_date?: string | null;
+  reviewed_at?: string | null;
+  reviewer_id?: string | null;
+  review_evidence_url?: string | null;
   version?: string;
-  verification_status?: string;
+  verification_status: SourceVerificationStatus;
   relevance_score?: number;
 };
 
@@ -59,7 +67,10 @@ export type ApiService = {
   processing_time: string;
   source_url: string;
   last_updated: string;
-  verification_date: string;
+  verification_date: string | null;
+  reviewed_at: string | null;
+  verification_status: SourceVerificationStatus;
+  is_official_verified: boolean;
 };
 
 export type ServicesListResponse = {
@@ -91,7 +102,12 @@ export type ApiProcedure = {
   publication_date: string;
   last_updated: string;
   service_category: string;
-  verification_date: string;
+  verification_date: string | null;
+  reviewed_at: string | null;
+  verification_status: SourceVerificationStatus;
+  reviewer_id: string | null;
+  review_evidence_url: string | null;
+  review_notes: string | null;
   version: string;
   is_official_verified: boolean;
   doc_status: string;
@@ -112,10 +128,15 @@ export type OfficialDocument = {
   authority: string;
   original_url: string;
   last_updated: string;
-  verification_date: string;
+  verification_date: string | null;
+  reviewed_at: string | null;
+  verification_status: SourceVerificationStatus;
   version: string;
   service_category: string;
   is_official_verified: boolean;
+  reviewer_id: string | null;
+  review_evidence_url: string | null;
+  review_notes: string | null;
 };
 
 export type EligibilityRequest = {

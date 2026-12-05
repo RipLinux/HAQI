@@ -12,6 +12,7 @@ import math
 import os
 import uuid
 from typing import Any
+from sqlalchemy.orm import Session
 
 from app.database import db_manager
 from app.schemas import ChatRequest, EvaluationMetricsSummary
@@ -34,7 +35,9 @@ class SystemEvaluator:
         with open(self.dataset_path, "r", encoding="utf-8") as f:
             return json.load(f)
 
-    def run_benchmark(self, top_k: int = 3) -> EvaluationMetricsSummary:
+    def run_benchmark(
+        self, top_k: int = 3, db_session: Session | None = None
+    ) -> EvaluationMetricsSummary:
         data = self.load_dataset()
         dataset_version = data.get("dataset_version", "HAQI-Bench-v1.0")
         cases = data.get("cases", [])
@@ -68,7 +71,8 @@ class SystemEvaluator:
                     question=question,
                     user_id=f"eval_user_{case_id}",
                     session_id=f"eval_sess_{case_id}_{uuid.uuid4().hex[:6]}",
-                )
+                ),
+                db_session=db_session,
             )
 
             ret_time = chat_res.metrics.get("retrieval_time_ms", 0.0)
@@ -81,7 +85,9 @@ class SystemEvaluator:
             if expected_chunk_id:
                 nlp_res = nlp_service.analyze_query(question)
                 ranked_chunks = retrieval_service.retrieve_and_rerank(
-                    nlp_result=nlp_res, top_k=top_k
+                    nlp_result=nlp_res,
+                    top_k=top_k,
+                    db_session=db_session,
                 )
                 retrieved_ids = [c["chunk_id"] for c in ranked_chunks]
                 if expected_chunk_id in retrieved_ids:
@@ -100,41 +106,39 @@ class SystemEvaluator:
             if expected_decision in ("safe_abstention", "clarification_needed"):
                 abstention_decisions_correct.append(decision_match)
 
-            # Evaluate Answer Quality (Faithfulness, Accuracy, Citation Precision)
-            if expected_decision == "answered":
+            # Decision accuracy is separate from the safety quality of the actual response.
+            kw_hits = sum(1 for kw in expected_keywords if kw in chat_res.answer)
+            kw_acc = kw_hits / max(len(expected_keywords), 1)
+            accuracy_scores.append(round(0.5 * decision_match + 0.5 * kw_acc, 4))
+
+            if chat_res.decision_type == "answered":
                 faith = chat_res.evidence_validation.grounding_score
                 faithfulness_scores.append(faith)
                 unsupported_claim_rates.append(max(0.0, 1.0 - faith))
 
-                # Keyword coverage accuracy
-                kw_hits = sum(1 for kw in expected_keywords if kw in chat_res.answer)
-                kw_acc = kw_hits / max(len(expected_keywords), 1)
-                accuracy_scores.append(round(0.5 * decision_match + 0.5 * kw_acc, 4))
-
-                # Citation precision
-                if chat_res.citations:
-                    cit_matches = sum(
-                        1
-                        for c in chat_res.citations
-                        if c.doc_code == expected_doc_code
-                    )
-                    citation_precision_scores.append(
-                        cit_matches / len(chat_res.citations)
-                    )
-                else:
+                if expected_decision == "answered":
+                    if chat_res.citations:
+                        cit_matches = sum(
+                            1
+                            for c in chat_res.citations
+                            if c.doc_code == expected_doc_code
+                        )
+                        citation_precision_scores.append(
+                            cit_matches / len(chat_res.citations)
+                        )
+                    else:
+                        citation_precision_scores.append(0.0)
+            elif chat_res.decision_type in (
+                "safe_abstention",
+                "clarification_needed",
+            ):
+                faithfulness_scores.append(1.0)
+                unsupported_claim_rates.append(0.0)
+                if expected_decision == "answered":
                     citation_precision_scores.append(0.0)
             else:
-                # For clarification or abstention cases, verify expected keywords and zero hallucinated citations
-                kw_hits = sum(1 for kw in expected_keywords if kw in chat_res.answer)
-                kw_acc = kw_hits / max(len(expected_keywords), 1)
-                accuracy_scores.append(round(0.5 * decision_match + 0.5 * kw_acc, 4))
-                # No unsupported claims if the system properly abstained or asked for clarification
-                if chat_res.decision_type in ("safe_abstention", "clarification_needed"):
-                    faithfulness_scores.append(1.0)
-                    unsupported_claim_rates.append(0.0)
-                else:
-                    faithfulness_scores.append(0.0)
-                    unsupported_claim_rates.append(1.0)
+                faithfulness_scores.append(0.0)
+                unsupported_claim_rates.append(1.0)
 
             case_results.append(
                 {
@@ -172,7 +176,10 @@ class SystemEvaluator:
             case_results=case_results,
         )
 
-        db_manager.save_evaluation_run(summary.model_dump())
+        db_manager.save_evaluation_run(
+            summary.model_dump(),
+            db_session=db_session,
+        )
         return summary
 
 

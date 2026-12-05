@@ -1,9 +1,11 @@
 """API contract (owner: Maha). Request/Response models used by FastAPI endpoints and the Frontend.
 Moved from app/schemas.py; app/schemas.py now re-exports everything so old imports keep working."""
 
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, HttpUrl
+
+from app.source_provenance import SourceVerificationStatus
 
 
 class HaqiBaseModel(BaseModel):
@@ -16,24 +18,80 @@ class HaqiBaseModel(BaseModel):
 
 
 # ============================================================================
-# 1. Official Document & Metadata Registry Schemas (Slide 13)
+# 1. Source Registry & Verification Schemas (Slide 13)
 # ============================================================================
 class DocumentMetadataSchema(HaqiBaseModel):
     doc_code: str = Field(..., description="Unique document identifier code")
+    authority_id: str | None = None
+    authority_fingerprint: str | None = None
     title: str = Field(..., description="1. عنوان الوثيقة (Title)")
     authority: str = Field(..., description="2. الجهة الحكومية (Authority)")
     original_url: str = Field(..., description="3. الرابط الأصلي (Original URL)")
+    document_type: Literal["pdf", "html", "unknown"] = "unknown"
+    discovered_at: str | None = None
+    content_sha256: str | None = None
+    extraction_quality: dict[str, Any] = Field(default_factory=dict)
     publication_date: str = Field(..., description="4. تاريخ النشر (Publication Date)")
     last_updated: str = Field(..., description="5. تاريخ التحديث (Last Updated)")
     service_category: str = Field(..., description="6. فئة الخدمة (Service Category)")
-    verification_date: str = Field(..., description="7. تاريخ التحقق (Verification Date)")
-    version: str = Field(default="1.0", description="8. إصدار الوثيقة (Version)")
-    is_official_verified: bool = Field(default=True)
+    verification_date: str | None = Field(
+        default=None,
+        description="Deprecated legacy field; always null. Use reviewed_at.",
+    )
+    version: str = Field(
+        default="unreported", description="8. إصدار الوثيقة (Version)"
+    )
+    verification_status: SourceVerificationStatus = SourceVerificationStatus.PENDING_REVIEW
+    is_official_verified: bool = False
+    reviewed_at: str | None = None
+    reviewer_id: str | None = None
+    review_evidence_url: str | None = None
+    review_notes: str | None = None
+    reviewed_content_sha256: str | None = None
     status: str = Field(default="active")
 
 
-class CreateDocumentRequest(DocumentMetadataSchema):
-    pass
+class AuthorityMetadataSchema(HaqiBaseModel):
+    authority_id: str
+    name: str
+    official_domains: list[str]
+    official_portal_url: str
+    category: str
+    verification_evidence_urls: list[str]
+    verification_fingerprint: str
+    status: Literal["active", "inactive"]
+    created_at: str | None = None
+
+
+class CreateAuthorityRequest(HaqiBaseModel):
+    authority_id: str = Field(..., min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=255)
+    official_domains: list[str] = Field(..., min_length=1)
+    official_portal_url: str = Field(..., min_length=1)
+    category: str = Field(..., min_length=1, max_length=100)
+    verification_evidence_urls: list[str] = Field(..., min_length=1)
+    status: Literal["active", "inactive"] = "inactive"
+
+
+class CreateDocumentRequest(HaqiBaseModel):
+    doc_code: str = Field(..., min_length=1, max_length=64)
+    authority_id: str | None = Field(default=None, max_length=64)
+    title: str = Field(..., min_length=1)
+    authority: str = Field(..., min_length=1)
+    original_url: str = Field(..., min_length=1)
+    document_type: Literal["pdf", "html", "unknown"] = "unknown"
+    publication_date: str = ""
+    last_updated: str = ""
+    service_category: str = Field(..., min_length=1)
+    version: str = "unreported"
+    status: str = "active"
+
+
+class SourceReviewRequest(HaqiBaseModel):
+    verification_status: SourceVerificationStatus
+    reviewer_id: str = Field(..., min_length=1, max_length=255)
+    review_evidence_url: HttpUrl | None = None
+    review_notes: str = Field(..., min_length=1)
 
 
 # ============================================================================
@@ -45,10 +103,28 @@ class SourceCitation(HaqiBaseModel):
     authority: str
     original_url: str
     last_updated: str
-    verification_date: str
+    verification_date: str | None = None
+    reviewed_at: str | None = None
+    verification_status: SourceVerificationStatus = SourceVerificationStatus.PENDING_REVIEW
+    reviewer_id: str | None = None
+    review_evidence_url: str | None = None
     version: str
-    verification_status: str = "موثق رسمياً (Verified Official Source)"
     relevance_score: float = 0.0
+    document_id: str | None = None
+    chunk_id: str | None = None
+    page_number: int | None = None
+    supporting_passage: str | None = None
+    evidence_id: str | None = None
+
+
+class GenerationInfo(HaqiBaseModel):
+    status: Literal[
+        "not_attempted", "disabled", "generated", "rejected", "failed"
+    ] = "not_attempted"
+    provider_id: str | None = None
+    model_id: str | None = None
+    model_version: str | None = None
+    error_code: str | None = None
 
 
 class StructuredGuidance(HaqiBaseModel):
@@ -79,8 +155,17 @@ class ChatRequest(HaqiBaseModel):
     question: str = Field(
         ..., description="سؤال المواطن باللغة العربية الفصحى أو العامية المصرية"
     )
-    user_id: str = Field(default="guest_user", description="معرف المستخدم")
-    session_id: str | None = Field(default=None, description="معرف جلسة المحادثة")
+    user_id: str = Field(
+        default="guest_user",
+        json_schema_extra={"deprecated": True},
+        description="Legacy compatibility field; public API ownership comes from the HttpOnly cookie.",
+    )
+    session_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        description="Conversation resource identifier; not an authentication credential.",
+    )
     service_category: str | None = Field(
         default=None, description="تصفية اختيارية حسب فئة الخدمة"
     )
@@ -143,6 +228,7 @@ class ChatResponse(HaqiBaseModel):
     nlp_analysis: NLPAnalysisResult
     evidence_validation: EvidenceValidationReport
     metrics: dict[str, float] = Field(default_factory=dict)
+    generation: GenerationInfo = Field(default_factory=GenerationInfo)
 
 
 # ============================================================================

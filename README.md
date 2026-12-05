@@ -211,7 +211,7 @@ haqi-civictech-ai/
 | `publication_date` | Official publication date. |
 | `last_updated_date` | Date of the latest published update, when available. |
 | `service_category` | Service category, such as `civil_status`. |
-| `last_verification_date` | Date the project team last checked the source. |
+| `last_verification_date` | Deprecated legacy field; use the recorded human-review action timestamp (`reviewed_at`). |
 | `document_version` | Document version used for change tracking. |
 
 <a id="getting-started"></a>
@@ -289,7 +289,7 @@ This starts the RAG-backed API entry point in `backend/main.py`. The separate `a
 
 The process health endpoint is [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health). It reports API and local data-store health, not whether a live government source is available.
 
-LLM generation is disabled by default. For a local backend process, set `HAQI_LLM_PROVIDER=openai` and provide `OPENAI_API_KEY` through the process environment to enable it. `HAQI_LLM_MODEL` is optional and defaults to `gpt-4o-mini`. If generation fails or its response fails validation, the service keeps its deterministic answer. Docker Compose currently does not pass these LLM variables to the backend container.
+LLM generation is disabled by default. To enable the OpenAI adapter, explicitly set `HAQI_LLM_PROVIDER=openai`, choose `HAQI_LLM_MODEL`, and provide `OPENAI_API_KEY` through the process environment. No model is selected by default. Provider failures or rejected citations preserve the deterministic answer. Docker Compose forwards these settings when configured; it does not store API credentials in the repository.
 
 ### 5. Set up the frontend
 

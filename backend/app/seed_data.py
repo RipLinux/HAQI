@@ -1,10 +1,10 @@
 """
-Official Egyptian Government Knowledge Base Seed Data (MVP Scope: Civil Status & Core Citizen Services).
+Candidate source and service fixtures for the MVP scope.
 Matches Slides 6, 8, 9, 13, 16, and 21:
 - قطاع الأحوال المدنية (بطاقة الرقم القومي: أول مرة، تجديد، بدل فاقد/تالف، شهادة الميلاد، القيد العائلي، الزواج والطلاق)
 - التوثيق والشهر العقاري (توكيل رسمي عام في القضايا / توكيل عام)
 - المعاشات والدعم والحماية الاجتماعية (تكافل وكرامة ومعاش التضامن)
-Includes all 8 Metadata Schema fields from Slide 13.
+These records have not undergone human source verification and must remain pending.
 """
 
 from typing import Any
@@ -18,9 +18,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "2024-06-15",
         "last_updated": "2025-09-10",
         "service_category": "قطاع الأحوال المدنية",
-        "verification_date": "2026-01-15",
+        "verification_date": "",
         "version": "3.2",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -31,9 +31,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "2024-03-01",
         "last_updated": "2025-08-20",
         "service_category": "قطاع الأحوال المدنية",
-        "verification_date": "2026-01-15",
+        "verification_date": "",
         "version": "2.4",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -44,9 +44,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "2024-05-10",
         "last_updated": "2025-10-05",
         "service_category": "التوثيق والتراخيص",
-        "verification_date": "2026-01-15",
+        "verification_date": "",
         "version": "1.8",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -57,9 +57,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "2024-01-20",
         "last_updated": "2025-11-01",
         "service_category": "المعاشات والدعم",
-        "verification_date": "2026-01-15",
+        "verification_date": "",
         "version": "2.1",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -70,9 +70,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "2024-04-12",
         "last_updated": "2025-07-18",
         "service_category": "الوثائق والسفر",
-        "verification_date": "2026-01-15",
+        "verification_date": "",
         "version": "2.0",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -83,9 +83,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "2026-05-06",
         "last_updated": "",
         "service_category": "العمل والتوظيف",
-        "verification_date": "2026-11-30",
+        "verification_date": "",
         "version": "1.0",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -96,9 +96,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "",
         "last_updated": "",
         "service_category": "التأمينات الاجتماعية",
-        "verification_date": "2026-11-30",
+        "verification_date": "",
         "version": "1.0",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -109,9 +109,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "",
         "last_updated": "",
         "service_category": "التأمينات الاجتماعية",
-        "verification_date": "2026-11-30",
+        "verification_date": "",
         "version": "1.0",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -122,9 +122,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "",
         "last_updated": "",
         "service_category": "التأمينات الاجتماعية",
-        "verification_date": "2026-11-30",
+        "verification_date": "",
         "version": "1.0",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -135,9 +135,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "2021-07-15",
         "last_updated": "",
         "service_category": "التأمينات الاجتماعية",
-        "verification_date": "2026-11-30",
+        "verification_date": "",
         "version": "1.0",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
     {
@@ -148,9 +148,9 @@ OFFICIAL_DOCUMENTS_SEED: list[dict[str, Any]] = [
         "publication_date": "",
         "last_updated": "",
         "service_category": "التأمينات الاجتماعية",
-        "verification_date": "2026-11-30",
+        "verification_date": "",
         "version": "1.0",
-        "is_official_verified": True,
+        "is_official_verified": False,
         "status": "active",
     },
 ]

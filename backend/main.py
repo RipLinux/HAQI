@@ -7,17 +7,22 @@ Lead Developer: Maha — Backend, Database & Evaluation
 
 import os
 import secrets
+from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
 
-from app.config import settings
-from app.database import db_manager
+from app.core.config import get_settings
+from app.database import SessionOwnershipError, db_manager
+from app.db.session import engine, get_db_session
 from app.evaluation.evaluator import evaluator
 from app.schemas import (
+    AuthorityMetadataSchema,
     ChatRequest,
     ChatResponse,
     ContradictionResolveRequest,
+    CreateAuthorityRequest,
     CreateDocumentRequest,
     DocumentMetadataSchema,
     EligibilityCheckRequest,
@@ -25,12 +30,29 @@ from app.schemas import (
     EvaluationMetricsSummary,
     FeedbackRequest,
     SourceCitation,
+    SourceReviewRequest,
     StandaloneValidationRequest,
 )
+from app.source_provenance import SourceVerificationStatus
+from app.modules.ingestion.ingestor import ingest_registered_source
+from app.modules.ingestion.secure_fetcher import SourceFetchError
 from app.services.evidence_validator import evidence_validator
 from app.services.nlp_integration import nlp_service, normalize_arabic_text
 from app.services.rag_service import rag_service
 from app.services.retrieval_integration import retrieval_service
+from app.security.anonymous import (
+    AnonymousPrincipal,
+    clear_identity_cookie,
+    get_anonymous_identity,
+    get_existing_anonymous_identity,
+    issue_anonymous_identity,
+    require_same_origin,
+    revoke_anonymous_identity,
+    rotate_anonymous_identity,
+    set_rotated_identity_cookie,
+)
+
+settings = get_settings()
 
 def require_admin(x_admin_key: str | None = Header(default=None)) -> None:
     """Protects admin routes with the ADMIN_API_KEY environment variable (header X-Admin-Key)."""
@@ -41,6 +63,14 @@ def require_admin(x_admin_key: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="Invalid or missing admin key")
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    db_manager.check_ready()
+    db_manager.seed_initial_data()
+    yield
+    engine.dispose()
+
+
 app = FastAPI(
     title="Haqi Egypt Service Guide - Backend API",
     description=(
@@ -49,16 +79,13 @@ app = FastAPI(
         "Evidence Validation, Safe Abstention & Benchmark Evaluation."
     ),
     version=settings.app_version,
+    lifespan=lifespan,
 )
 
-# Comma-separated allowed origins, e.g. CORS_ORIGINS=https://my-app.vercel.app
-CORS_ORIGINS = [o.strip() for o in (os.getenv("CORS_ORIGINS") or "*").split(",") if o.strip()]
-
-# Enable CORS for Heba's Arabic RTL Frontend & Mobile Interface (Slide 14 & 20)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=CORS_ORIGINS,
-    allow_credentials=CORS_ORIGINS != ["*"],
+    allow_origins=settings.allowed_origins,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -80,9 +107,10 @@ def read_root():
 
 
 @app.get("/api/v1/health", tags=["Health & System Status"])
-def health_check():
-    docs = db_manager.list_documents()
-    chunks = db_manager.get_all_chunks_with_docs()
+def health_check(db_session: Session = Depends(get_db_session)):
+    db_manager.check_ready()
+    docs = db_manager.list_documents(db_session=db_session)
+    chunks = db_manager.get_all_chunks_with_docs(db_session=db_session)
     return {
         "status": "healthy",
         "developer": "Maha",
@@ -99,11 +127,23 @@ def health_check():
     }
 
 
+@app.get("/api/v1/ready", tags=["Health & System Status"])
+def readiness_check():
+    db_manager.check_ready()
+    return {"status": "ready", "database_engine": db_manager.engine_type}
+
+
 # ============================================================================
 # 2. Core Citizen Chat & Multi-Turn RAG Endpoint (Slide 7, 10, 12, 16)
 # ============================================================================
 @app.post("/api/v1/chat", response_model=ChatResponse, tags=["Citizen Chat & RAG"])
-def process_chat_query(request: ChatRequest):
+def process_chat_query(
+    request: ChatRequest,
+    response: Response,
+    _: None = Depends(require_same_origin),
+    principal: AnonymousPrincipal | None = Depends(get_existing_anonymous_identity),
+    db_session: Session = Depends(get_db_session),
+):
     """
     Executes the full 9-step citizen user journey:
     Arabic NLP & Dialect Mapping -> Clarification Check -> Hybrid Retrieval & Reranking ->
@@ -112,30 +152,70 @@ def process_chat_query(request: ChatRequest):
     if not request.question or not request.question.strip():
         raise HTTPException(status_code=400, detail="Invalid question: السؤال فارغ")
 
-    return rag_service.process_citizen_query(request)
+    if principal is None:
+        if request.session_id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        principal = issue_anonymous_identity(response, db_session)
+
+    try:
+        return rag_service.process_citizen_query(
+            request,
+            owner_id=principal.user_id,
+            db_session=db_session,
+        )
+    except SessionOwnershipError as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
 
 
 # ============================================================================
 # 3. User & Session Management Endpoints (Slide 19: Privacy & Data Minimization)
 # ============================================================================
 @app.post("/api/v1/sessions", tags=["Users & Sessions"])
-def create_or_get_session(user_id: str = "guest_user", session_id: str | None = None):
-    session = db_manager.get_or_create_session(user_id=user_id, session_id=session_id)
+def create_session(
+    _: None = Depends(require_same_origin),
+    principal: AnonymousPrincipal = Depends(get_anonymous_identity),
+    db_session: Session = Depends(get_db_session),
+):
+    session = db_manager.get_or_create_session(
+        user_id=principal.user_id,
+        db_session=db_session,
+    )
     return {"status": "success", "session": session}
 
 
 @app.get("/api/v1/sessions/{session_id}", tags=["Users & Sessions"])
-def get_session_details(session_id: str):
-    history = db_manager.get_session_history(session_id)
+def get_session_details(
+    session_id: str,
+    principal: AnonymousPrincipal | None = Depends(get_existing_anonymous_identity),
+    db_session: Session = Depends(get_db_session),
+):
+    if principal is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    history = db_manager.get_session_history(
+        session_id,
+        owner_id=principal.user_id,
+        db_session=db_session,
+    )
     if not history:
         raise HTTPException(status_code=404, detail="Session not found")
     return {"status": "success", "session": history}
 
 
 @app.delete("/api/v1/sessions/{session_id}", tags=["Users & Sessions"])
-def delete_user_session(session_id: str):
+def delete_user_session(
+    session_id: str,
+    _: None = Depends(require_same_origin),
+    principal: AnonymousPrincipal | None = Depends(get_existing_anonymous_identity),
+    db_session: Session = Depends(get_db_session),
+):
     """Deletes session history in compliance with Data Minimization & Privacy (Slide 19)."""
-    deleted = db_manager.delete_session(session_id)
+    if principal is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    deleted = db_manager.delete_session(
+        session_id,
+        owner_id=principal.user_id,
+        db_session=db_session,
+    )
     if not deleted:
         raise HTTPException(status_code=404, detail="Session not found")
     return {
@@ -145,15 +225,46 @@ def delete_user_session(session_id: str):
     }
 
 
+@app.post("/api/v1/identity/rotate", tags=["Users & Sessions"])
+def rotate_identity(
+    response: Response,
+    _: None = Depends(require_same_origin),
+    principal: AnonymousPrincipal | None = Depends(get_existing_anonymous_identity),
+    db_session: Session = Depends(get_db_session),
+):
+    if principal is None:
+        raise HTTPException(status_code=401, detail="Anonymous identity required")
+    token, expires_at = rotate_anonymous_identity(principal, db_session)
+    set_rotated_identity_cookie(response, token, expires_at)
+    return {"status": "rotated"}
+
+
+@app.post("/api/v1/identity/logout", tags=["Users & Sessions"])
+def logout_identity(
+    response: Response,
+    _: None = Depends(require_same_origin),
+    principal: AnonymousPrincipal | None = Depends(get_existing_anonymous_identity),
+    db_session: Session = Depends(get_db_session),
+):
+    if principal is not None:
+        revoke_anonymous_identity(principal, db_session)
+    clear_identity_cookie(response)
+    return {"status": "logged_out"}
+
+
 # ============================================================================
 # 4. Government Services Navigator & Eligibility Checker (Slide 8 & 20)
 # ============================================================================
 @app.get("/api/v1/services", tags=["Government Services Explorer"])
 def list_government_services(
-    category: str | None = Query(default=None, description="تصفية حسب فئة الخدمة")
+    category: str | None = Query(default=None, description="تصفية حسب فئة الخدمة"),
+    db_session: Session = Depends(get_db_session),
 ):
     """Lists all structured government procedures for the Frontend Procedure Navigator."""
-    chunks = db_manager.get_all_chunks_with_docs(service_category=category)
+    chunks = db_manager.get_all_chunks_with_docs(
+        service_category=category,
+        db_session=db_session,
+    )
     return {
         "status": "success",
         "count": len(chunks),
@@ -173,6 +284,10 @@ def list_government_services(
                 "source_url": c["original_url"],
                 "last_updated": c["last_updated"],
                 "verification_date": c["verification_date"],
+                "reviewed_at": c["reviewed_at"],
+                "verification_status": c["verification_status"],
+                "is_official_verified": c["is_official_verified"],
+                "review_evidence_url": c["review_evidence_url"],
             }
             for c in chunks
         ],
@@ -183,8 +298,13 @@ def list_government_services(
 def get_service_procedure(
     service_slug: str,
     sub_type: str | None = Query(default=None, description="first_time | renewal | replacement | general"),
+    db_session: Session = Depends(get_db_session),
 ):
-    matches = db_manager.get_service_by_slug(service_slug=service_slug, sub_type=sub_type)
+    matches = db_manager.get_service_by_slug(
+        service_slug=service_slug,
+        sub_type=sub_type,
+        db_session=db_session,
+    )
     if not matches:
         raise HTTPException(status_code=404, detail=f"Service '{service_slug}' not found")
     return {"status": "success", "service_slug": service_slug, "procedures": matches}
@@ -196,11 +316,15 @@ def get_service_procedure(
     tags=["Government Services Explorer"],
 )
 def check_service_eligibility_and_documents(
-    service_slug: str, request: EligibilityCheckRequest
+    service_slug: str,
+    request: EligibilityCheckRequest,
+    db_session: Session = Depends(get_db_session),
 ):
     """Interactive Eligibility & Missing Documents Checker (Slide 8 Item 7)."""
     matches = db_manager.get_service_by_slug(
-        service_slug=service_slug, sub_type=request.sub_type
+        service_slug=service_slug,
+        sub_type=request.sub_type,
+        db_session=db_session,
     )
     if not matches:
         raise HTTPException(status_code=404, detail=f"Service '{service_slug}' not found")
@@ -257,6 +381,12 @@ def check_service_eligibility_and_documents(
             original_url=target["original_url"],
             last_updated=target["last_updated"],
             verification_date=target["verification_date"],
+            reviewed_at=target.get("reviewed_at"),
+            verification_status=target.get(
+                "verification_status", SourceVerificationStatus.PENDING_REVIEW
+            ),
+            reviewer_id=target.get("reviewer_id"),
+            review_evidence_url=target.get("review_evidence_url"),
             version=target["version"],
             relevance_score=1.0,
         ),
@@ -267,13 +397,43 @@ def check_service_eligibility_and_documents(
 # 5. Official Documents & Metadata Registry Endpoints (Slide 13)
 # ============================================================================
 @app.get(
+    "/api/v1/authorities",
+    response_model=list[AuthorityMetadataSchema],
+    tags=["Knowledge Base & Metadata Registry"],
+)
+def list_government_authorities(db_session: Session = Depends(get_db_session)):
+    return db_manager.list_authorities(db_session=db_session)
+
+
+@app.post(
+    "/api/v1/authorities",
+    response_model=AuthorityMetadataSchema,
+    tags=["Knowledge Base & Metadata Registry"],
+    dependencies=[Depends(require_admin)],
+)
+def register_government_authority(
+    authority: CreateAuthorityRequest,
+    db_session: Session = Depends(get_db_session),
+):
+    try:
+        return db_manager.register_authority(
+            authority.model_dump(), db_session=db_session
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get(
     "/api/v1/documents",
     response_model=list[DocumentMetadataSchema],
     tags=["Knowledge Base & Metadata Registry"],
 )
-def list_official_documents(category: str | None = None):
-    """Returns all official government documents with the 8 Metadata Schema fields (Slide 13)."""
-    return db_manager.list_documents(service_category=category)
+def list_official_documents(
+    category: str | None = None,
+    db_session: Session = Depends(get_db_session),
+):
+    """Returns registered source records and their current review state."""
+    return db_manager.list_documents(service_category=category, db_session=db_session)
 
 
 @app.post(
@@ -282,9 +442,80 @@ def list_official_documents(category: str | None = None):
     tags=["Knowledge Base & Metadata Registry"],
     dependencies=[Depends(require_admin)],
 )
-def register_official_document(doc: CreateDocumentRequest):
-    """Registers or updates an official document in the Metadata Registry."""
-    return db_manager.create_document(doc.model_dump())
+def register_official_document(
+    doc: CreateDocumentRequest,
+    db_session: Session = Depends(get_db_session),
+):
+    """Registers or updates source metadata without granting verified status."""
+    try:
+        return db_manager.create_document(doc.model_dump(), db_session=db_session)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/v1/documents/{doc_code}/ingest",
+    tags=["Knowledge Base & Metadata Registry"],
+    dependencies=[Depends(require_admin)],
+)
+def ingest_registered_official_document(doc_code: str):
+    try:
+        result = ingest_registered_source(db_manager, doc_code)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SourceFetchError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "doc_code": result.doc_code,
+        "source_content_sha256": result.source_content_sha256,
+        "chunk_ids": list(result.chunk_ids),
+        "chunks_inserted": result.chunks_inserted,
+        "embeddings_persisted": result.embeddings_persisted,
+        "extraction_quality": result.extraction_quality,
+    }
+
+
+@app.post(
+    "/api/v1/documents/{doc_code}/reviews",
+    response_model=DocumentMetadataSchema,
+    tags=["Knowledge Base & Metadata Registry"],
+    dependencies=[Depends(require_admin)],
+)
+def review_official_document(
+    doc_code: str,
+    request: SourceReviewRequest,
+    db_session: Session = Depends(get_db_session),
+):
+    """Records a human review decision and its evidence for the current source metadata."""
+    if (
+        request.verification_status == SourceVerificationStatus.VERIFIED
+        and not request.review_evidence_url
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="review_evidence_url is required to verify a source",
+        )
+    if not request.reviewer_id.strip() or not request.review_notes.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="reviewer_id and review_notes must not be blank",
+        )
+
+    reviewed_document = db_manager.record_source_review(
+        doc_code=doc_code,
+        verification_status=request.verification_status.value,
+        reviewer_id=request.reviewer_id,
+        review_evidence_url=(
+            str(request.review_evidence_url) if request.review_evidence_url else None
+        ),
+        review_notes=request.review_notes,
+        db_session=db_session,
+    )
+    if reviewed_document is None:
+        raise HTTPException(status_code=404, detail="Source document not found")
+    return reviewed_document
 
 
 # ============================================================================
@@ -295,24 +526,35 @@ def register_official_document(doc: CreateDocumentRequest):
     tags=["Evidence Validation & Safety"],
     dependencies=[Depends(require_admin)],
 )
-def validate_evidence_endpoint(request: StandaloneValidationRequest):
+def validate_evidence_endpoint(
+    request: StandaloneValidationRequest,
+    db_session: Session = Depends(get_db_session),
+):
     """Standalone endpoint to test Evidence Validation & Safe Abstention on any query/answer pair."""
     nlp_res = nlp_service.analyze_query(request.question)
     if request.candidate_chunk_ids:
-        all_chunks = db_manager.get_all_chunks_with_docs()
+        all_chunks = db_manager.get_all_chunks_with_docs(db_session=db_session)
         selected = [
             c for c in all_chunks if c["chunk_id"] in request.candidate_chunk_ids
         ]
         chunks = retrieval_service.retrieve_and_rerank(
-            nlp_result=nlp_res, custom_chunks=selected, top_k=len(selected) or 1
+            nlp_result=nlp_res,
+            custom_chunks=selected,
+            top_k=len(selected) or 1,
+            db_session=db_session,
         )
     else:
-        chunks = retrieval_service.retrieve_and_rerank(nlp_result=nlp_res, top_k=3)
+        chunks = retrieval_service.retrieve_and_rerank(
+            nlp_result=nlp_res,
+            top_k=3,
+            db_session=db_session,
+        )
 
     report = evidence_validator.validate_evidence(
         nlp_result=nlp_res,
         retrieved_chunks=chunks,
         proposed_answer=request.proposed_answer,
+        db_session=db_session,
     )
     return {
         "status": "success",
@@ -335,9 +577,9 @@ def validate_evidence_endpoint(request: StandaloneValidationRequest):
     tags=["Evidence Validation & Safety"],
     dependencies=[Depends(require_admin)],
 )
-def list_contradictions():
+def list_contradictions(db_session: Session = Depends(get_db_session)):
     """Lists source contradictions flagged for human review (Slide 8 Item 10, Slide 12, Slide 19)."""
-    flags = db_manager.list_contradiction_flags()
+    flags = db_manager.list_contradiction_flags(db_session=db_session)
     return {"status": "success", "count": len(flags), "contradiction_flags": flags}
 
 
@@ -346,11 +588,16 @@ def list_contradictions():
     tags=["Evidence Validation & Safety"],
     dependencies=[Depends(require_admin)],
 )
-def resolve_contradiction(flag_id: int, request: ContradictionResolveRequest):
+def resolve_contradiction(
+    flag_id: int,
+    request: ContradictionResolveRequest,
+    db_session: Session = Depends(get_db_session),
+):
     resolved = db_manager.resolve_contradiction_flag(
         flag_id=flag_id,
         resolution_notes=request.resolution_notes,
         preferred_doc_code=request.preferred_doc_code,
+        db_session=db_session,
     )
     if not resolved:
         raise HTTPException(status_code=404, detail="Contradiction flag not found")
@@ -361,8 +608,21 @@ def resolve_contradiction(flag_id: int, request: ContradictionResolveRequest):
 # 7. User Feedback & Benchmark Evaluation Endpoints (Slide 14 & 18)
 # ============================================================================
 @app.post("/api/v1/feedback", tags=["Evaluation & Monitoring"])
-def submit_user_feedback(request: FeedbackRequest):
-    saved = db_manager.save_feedback(request.model_dump())
+def submit_user_feedback(
+    request: FeedbackRequest,
+    _: None = Depends(require_same_origin),
+    principal: AnonymousPrincipal | None = Depends(get_existing_anonymous_identity),
+    db_session: Session = Depends(get_db_session),
+):
+    if principal is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    saved = db_manager.save_feedback(
+        request.model_dump(),
+        owner_id=principal.user_id,
+        db_session=db_session,
+    )
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
     return {"status": "success", "feedback": saved}
 
 
@@ -372,9 +632,9 @@ def submit_user_feedback(request: FeedbackRequest):
     tags=["Evaluation & Monitoring"],
     dependencies=[Depends(require_admin)],
 )
-def run_benchmark_evaluation():
+def run_benchmark_evaluation(db_session: Session = Depends(get_db_session)):
     """Runs the HAQI Benchmark Dataset and computes Retrieval, Quality, Safety & Latency metrics."""
-    return evaluator.run_benchmark(top_k=3)
+    return evaluator.run_benchmark(top_k=3, db_session=db_session)
 
 
 @app.get(
@@ -383,9 +643,9 @@ def run_benchmark_evaluation():
     tags=["Evaluation & Monitoring"],
     dependencies=[Depends(require_admin)],
 )
-def get_latest_evaluation_report():
+def get_latest_evaluation_report(db_session: Session = Depends(get_db_session)):
     """Returns the most recent benchmark evaluation report (runs benchmark if none exists yet)."""
-    latest = db_manager.get_latest_evaluation_run()
+    latest = db_manager.get_latest_evaluation_run(db_session=db_session)
     if latest:
         return EvaluationMetricsSummary(**latest)
-    return evaluator.run_benchmark(top_k=3)
+    return evaluator.run_benchmark(top_k=3, db_session=db_session)

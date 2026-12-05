@@ -8,6 +8,7 @@ import type { ApiService } from "../types/api";
 import type { GovernmentService } from "../types/domain";
 import { normalizeArabicText } from "../utils/arabicText.js";
 import { useSavedServices } from "../utils/savedServices";
+import { aggregateServiceVerificationStatus } from "../utils/sourceVerification";
 
 const serviceNames: Record<string, string> = {
   "birth-certificate": "استخراج شهادة ميلاد مميكنة",
@@ -41,6 +42,7 @@ function createServiceCards(apiServices: ApiService[]): GovernmentService[] {
       cat: first.service_category,
       desc: description,
       status: "متاح",
+      verificationStatus: aggregateServiceVerificationStatus(records),
     };
   });
 }
