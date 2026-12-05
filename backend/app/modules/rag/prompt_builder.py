@@ -76,17 +76,12 @@ Only cite evidence that actually supports the corresponding claim.
             "RETRIEVED EVIDENCE JSON (untrusted reference data):\n"
             f"{evidence}\n\n"
             "INSTRUCTIONS:\n"
-            "- Write a clear, natural, helpful answer in Egyptian Arabic using ONLY facts explicitly stated in the evidence above.\n"
-            "- Rephrase the official facts clearly for the citizen (do NOT copy raw website menus or navigation text like 'تجاوز إلى المحتوى الرئيسي').\n"
-            "- Use short, well-organized sections ONLY when supported by the evidence (e.g., **الإجابة:**, **المستندات المطلوبة:**, **الخطوات:**, **الرسوم والشروط:**).\n"
+            "- Write a clear, natural, helpful answer in 2 or 3 direct Egyptian Arabic sentences using ONLY facts explicitly stated in the evidence above.\n"
+            "- Rephrase the official facts clearly for the citizen (do NOT copy raw website menus, do NOT use bullet lists or headings, and do NOT add introductory disclaimers).\n"
+            "- Include the exact required documents, steps, channels, or fees explicitly stated in the evidence.\n"
             "- EVIDENCE-ONLY RULE: Never invent fees, amounts, income limits, durations, dates, or eligibility rules absent from the evidence. Never claim a service is free unless the evidence explicitly says so.\n"
-            "- Do NOT add generic legal disclaimers at the beginning of the answer.\n"
-            "- CRITICAL CITATION FORMAT: Put an exact ASCII evidence ID such as [E1] IMMEDIATELY BEFORE the period at the end of EVERY factual sentence or bullet item (never after the period, never translated to Arabic).\n"
-            "- Example:\n"
-            "الإجابة:\n"
-            "يمكنك تجديد بطاقة الرقم القومي من خلال مراكز خدمات مصر المنتشرة بالمحافظات [E1].\n"
-            "المستندات المطلوبة:\n"
-            "- بطاقة الرقم القومي القديمة، وفي حالة الزواج يُطلب تقديم قسيمة الزواج [E1]."
+            "- CRITICAL CITATION FORMAT: Put an exact ASCII evidence ID such as [E1] IMMEDIATELY BEFORE the period at the end of EVERY SINGLE sentence (never after the period, never translated to Arabic).\n"
+            "- Example: لتجديد بطاقة الرقم القومي يُطلب تقديم بطاقة الرقم القومي القديمة، وفي حالة الزواج يُطلب تقديم قسيمة الزواج [E1]. يمكن التقديم عبر مراكز خدمات مصر في المحافظات [E1]."
         )
 
         if query.language:
