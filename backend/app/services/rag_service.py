@@ -342,7 +342,11 @@ class RAGOrchestratorService:
         formatted_answer = (
             self._format_english_answer(structured_guidance)
             if language == "en"
-            else self._format_arabic_answer(structured_guidance, focus)
+            else self._format_arabic_answer(
+                structured_guidance,
+                focus,
+                evidence_excerpt=primary_chunk.get("chunk_text"),
+            )
         )
 
         # 6. Optional provider-backed generation over all verified retrieved evidence.
@@ -684,6 +688,7 @@ class RAGOrchestratorService:
         self,
         guidance: StructuredGuidance,
         focus: Optional[str] = None,
+        evidence_excerpt: Optional[str] = None,
     ) -> str:
 
         if focus in self._FOCUS_TITLES:
@@ -712,6 +717,19 @@ class RAGOrchestratorService:
                 f"• المرجع وحالة التحقق: "
                 f"{guidance.reference_and_verification}\n"
                 f"* {guidance.methodological_note}"
+            )
+
+        if not guidance.procedural_steps and not guidance.required_documents and evidence_excerpt:
+            cleaned = (
+                evidence_excerpt.replace("تجاوز إلى المحتوى الرئيسي", "")
+                .strip()
+            )
+            excerpt = cleaned[:650].rstrip() + ("..." if len(cleaned) > 650 else "")
+            return (
+                f"• الخدمة المحددة: {guidance.specific_service}\n"
+                f"• التفاصيل والمستندات من المصدر الرسمي:\n  {excerpt}\n"
+                f"• الجهة المسؤولة: {guidance.responsible_authority}\n"
+                f"• المرجع وحالة التحقق: {guidance.reference_and_verification}"
             )
 
         steps_str = "\n".join(
