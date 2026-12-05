@@ -722,14 +722,15 @@ class RAGOrchestratorService:
         if not guidance.procedural_steps and not guidance.required_documents and evidence_excerpt:
             cleaned = (
                 evidence_excerpt.replace("تجاوز إلى المحتوى الرئيسي", "")
+                .replace("قنوات الخدمة و مراكز \"خدمات مصر\"", " — قنوات التقديم: مراكز خدمات مصر")
                 .strip()
             )
             excerpt = cleaned[:650].rstrip() + ("..." if len(cleaned) > 650 else "")
             return (
-                f"• الخدمة المحددة: {guidance.specific_service}\n"
-                f"• التفاصيل والمستندات من المصدر الرسمي:\n  {excerpt}\n"
-                f"• الجهة المسؤولة: {guidance.responsible_authority}\n"
-                f"• المرجع وحالة التحقق: {guidance.reference_and_verification}"
+                f"**الإجابة ({guidance.specific_service}):**\n"
+                f"{excerpt}\n\n"
+                f"**الجهة المسؤولة:** {guidance.responsible_authority}\n"
+                f"**المصدر الرسمي:** {guidance.reference_and_verification}"
             )
 
         steps_str = "\n".join(

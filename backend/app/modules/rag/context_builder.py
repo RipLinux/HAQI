@@ -62,6 +62,13 @@ class ContextBuilder:
             display_url = chunk.source_url
             if display_url and len(display_url) > 140:
                 display_url = display_url[:140] + "..."
+            passage = (chunk.text or "").strip()
+            if passage:
+                passage = (
+                    passage.replace("تجاوز إلى المحتوى الرئيسي", "")
+                    .replace("قنوات الخدمة و مراكز \"خدمات مصر\"", "قنوات الخدمة:")
+                    .strip()
+                )
             context_parts.append(
                 {
                     "evidence_id": f"[E{index}]",
@@ -73,7 +80,7 @@ class ContextBuilder:
                     "source_url": display_url,
                     "page_number": metadata.get("page_number"),
                     "verification_status": metadata.get("verification_status"),
-                    "passage": chunk.text.strip() if chunk.text else None,
+                    "passage": passage or None,
                 }
             )
 
