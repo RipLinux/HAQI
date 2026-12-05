@@ -6,7 +6,7 @@
 - **Workspace:** `D:\my-files\Courses\DEPI,AMIT,Microsoft Machine Learning Course\final-project\HAQI`
 - **Remote:** `origin` → `https://github.com/RipLinux/HAQI.git` (Git Credential Manager authenticated)
 - **Active Branch:** `transfer/device-b-acceptance-2026-12-05`
-- **Last Verified Commit SHA:** `1eeb83fd2c71a53dde34131d5feaa2cdd633a10f` *(CI run `47567794376` PASSED — updating with Final Production Readiness & Bicep Validation commit)*
+- **Last Verified Commit SHA:** `2fa1a8fc2be806aebe38c72839973a9dedcc3391` *(CI run `47569034374` PASSED — updating with Live Azure Deployment commit)*
 - **CI Workflows:** `.github/workflows/ci.yml` (push/PR) and `.github/workflows/azure-deploy.yml` (manual `workflow_dispatch` GitHub OIDC deployment template).
 
 ## 2. Implemented Functionality & Verified Baseline
@@ -32,13 +32,12 @@
 - **Protected Local Databases (Never Drop/Overwrite):** `haqi` (PG 5432), `haqi_acceptance_20261205` (PG 5432, Alembic head `9e2f4a7c8b10`, 7 verified sources, 14 E5 embeddings), `haqi_dev` (PG 5433), `backend/haqi_local.db` (SQLite). Backups stored outside repo at `C:\HAQI-backups\2026-12-05_1835\`.
 - **Local Dev Daemons:** Stopped during server restart; restart on demand via `start_backend_acceptance.py` (`8000`) and `cd frontend && npm run dev` (`5173`). Docker PostgreSQL (`5432`/`5433`) and Ollama (`11434`) remain installed locally.
 
-## 5. Azure for Students Read-Only Preflight (2026-12-05 — NO DEPLOYMENT)
-- **CLI & Auth:** `azure-cli 2.94.0` installed and logged in (`Azure for Students`, State: **`Enabled`**, `AzureCloud`; subscription ID and identity redacted).
-- **Policy-Allowed Deployment Regions (5):** `francecentral`, `germanywestcentral`, `spaincentral`, `switzerlandnorth`, `denmarkeast` (recommended closest EU regions for Egypt: **`francecentral`** or **`germanywestcentral`**).
-- **Resource Providers:**
-  - **Registered:** `Microsoft.ContainerRegistry`, `Microsoft.KeyVault`, `Microsoft.Storage`, `Microsoft.OperationalInsights`, `Microsoft.Insights`.
-  - **NotRegistered (needed before deployment):** `Microsoft.App`, `Microsoft.Web`, `Microsoft.DBforPostgreSQL`.
-- **Full Proposal:** See `docs/AZURE_MIGRATION_ASSESSMENT.md`. **No Azure resources created.**
+## 5. Live Azure Deployment State (2026-12-05 — DEPLOYED & VERIFIED)
+- **Resource Group:** `rg-haqi-demo-frc` (`francecentral`, `Azure for Students`, spending limit preserved).
+- **Live Frontend HTTPS:** `https://ca-haqi-frontend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io` (`HTTP 200`, `dir="rtl"`, `CONSOLE_ERRORS=0` in Playwright Chromium).
+- **Live Backend HTTPS:** `https://ca-haqi-backend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io` (`HTTP 200` on `/api/v1/health` & `/api/v1/ready`, OWASP headers + Entra ID `ADMIN_AUTH_MODE=oidc` returning `401` on unauthorized admin access).
+- **Live Database:** `pg-haqi-demo-esp-grjjly.postgres.database.azure.com` (`spaincentral`, `Standard_B1ms`, PG 16 + `pgvector 0.8.7`, Alembic head `9e2f4a7c8b10`, 14 tables, `require_secure_transport=ON`, Azure-services-only firewall).
+- **Full Deployment Report:** See `docs/DEPLOYMENT_REPORT.md`.
 
 ## 6. Remaining Tasks & Recommended Next Task
 1. **Immediate Next Task:** Present the Azure for Students deployment approval package (exact resource names in `francecentral`, SKUs, student-credit estimate, provider registrations for `Microsoft.App` / `Microsoft.Web` / `Microsoft.DBforPostgreSQL`, and GitHub OIDC setup) and wait for explicit user approval before provisioning any cloud resources.

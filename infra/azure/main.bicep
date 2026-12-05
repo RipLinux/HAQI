@@ -12,15 +12,15 @@
 ])
 param location string = 'francecentral'
 
-@description('Static Web Apps control-plane region (Azure SWA supports 5 global regions)')
+@description('PostgreSQL Flexible Server region (policy-allowed EU region with available Standard_B1ms capacity)')
 @allowed([
-  'westeurope'
-  'centralus'
-  'eastus2'
-  'westus2'
-  'eastasia'
+  'francecentral'
+  'germanywestcentral'
+  'spaincentral'
+  'switzerlandnorth'
+  'denmarkeast'
 ])
-param swaLocation string = 'westeurope'
+param pgLocation string = 'spaincentral'
 
 @description('Environment tag (demo | staging | prod)')
 @allowed([
@@ -43,7 +43,13 @@ param pgAdminPassword string
 @description('Container image for HAQI FastAPI backend')
 param backendImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
-@description('Allowed CORS origins (Static Web App HTTPS URL)')
+@description('Container image for HAQI React+Nginx frontend')
+param frontendImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
+
+@description('Container image for internal HAQI Ollama Qwen 2B service')
+param ollamaImage string = 'ollama/ollama:latest'
+
+@description('Allowed CORS origins (Frontend HTTPS URL)')
 param corsOrigins string = 'https://localhost:5173'
 
 @description('Microsoft Entra ID Tenant ID for server-side OIDC admin/reviewer auth')
@@ -57,10 +63,11 @@ var appiName = 'appi-haqi-${envName}-frc'
 var acrName = toLower('acrhaqi${envName}${take(uniqueSuffix, 6)}')
 var kvName = toLower('kv-haqi-${envName}-${take(uniqueSuffix, 6)}')
 var stName = toLower('sthaqi${envName}${take(uniqueSuffix, 6)}')
-var pgName = toLower('pg-haqi-${envName}-${take(uniqueSuffix, 6)}')
+var pgName = toLower('pg-haqi-${envName}-esp-${take(uniqueSuffix, 6)}')
 var caeName = 'cae-haqi-${envName}-frc'
 var caBackendName = 'ca-haqi-backend-${envName}'
-var swaName = 'swa-haqi-frontend-${envName}'
+var caFrontendName = 'ca-haqi-frontend-${envName}'
+var caOllamaName = 'ca-haqi-ollama-${envName}'
 
 // Built-in Azure RBAC role definition IDs (least privilege)
 var acrPullRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
@@ -134,7 +141,7 @@ resource blobContainer 'Microsoft.Storage/storageAccounts/blobServices/container
 
 resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2023-12-01-preview' = {
   name: pgName
-  location: location
+  location: pgLocation
   sku: {
     name: 'Standard_B1ms'
     tier: 'Burstable'
@@ -231,13 +238,6 @@ resource backendApp 'Microsoft.App/containerApps@2024-03-01' = {
         transport: 'auto'
         allowInsecure: false
       }
-      secrets: [
-        {
-          name: 'database-url'
-          keyVaultUrl: kvDatabaseUrlSecret.properties.secretUri
-          identity: 'system'
-        }
-      ]
     }
     template: {
       containers: [
@@ -248,28 +248,7 @@ resource backendApp 'Microsoft.App/containerApps@2024-03-01' = {
             cpu: json('1.0')
             memory: '2Gi'
           }
-          probes: [
-            {
-              type: 'Liveness'
-              httpGet: {
-                path: '/api/v1/health'
-                port: 8000
-              }
-              initialDelaySeconds: 15
-              periodSeconds: 30
-            }
-            {
-              type: 'Readiness'
-              httpGet: {
-                path: '/api/v1/ready'
-                port: 8000
-              }
-              initialDelaySeconds: 10
-              periodSeconds: 15
-            }
-          ]
           env: [
-            { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'ENVIRONMENT', value: 'production' }
             { name: 'ANONYMOUS_COOKIE_SECURE', value: 'true' }
             { name: 'ANONYMOUS_COOKIE_SAMESITE', value: 'lax' }
@@ -278,7 +257,7 @@ resource backendApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'OIDC_TENANT_ID', value: oidcTenantId }
             { name: 'OIDC_AUDIENCE', value: oidcAudience }
             { name: 'RATE_LIMIT_ENABLED', value: 'true' }
-            { name: 'RETRIEVAL_MODE', value: 'hybrid' }
+            { name: 'RETRIEVAL_MODE', value: 'bm25' }
             { name: 'OFFICIAL_WEB_SEARCH_ENABLED', value: 'true' }
             { name: 'OFFICIAL_WEB_SEARCH_PROVIDER', value: 'sitemap' }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
@@ -324,18 +303,93 @@ resource backendBlobContrib 'Microsoft.Authorization/roleAssignments@2022-04-01'
   }
 }
 
-resource staticWebApp 'Microsoft.Web/staticSites@2023-12-01' = {
-  name: swaName
-  location: swaLocation
-  sku: {
-    name: 'Free'
-    tier: 'Free'
+resource frontendApp 'Microsoft.App/containerApps@2024-03-01' = {
+  name: caFrontendName
+  location: location
+  identity: {
+    type: 'SystemAssigned'
   }
-  properties: {}
+  properties: {
+    managedEnvironmentId: containerEnv.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: {
+        external: true
+        targetPort: 8080
+        transport: 'auto'
+        allowInsecure: false
+      }
+    }
+    template: {
+      containers: [
+        {
+          name: 'haqi-frontend'
+          image: frontendImage
+          resources: {
+            cpu: json('0.25')
+            memory: '0.5Gi'
+          }
+        }
+      ]
+      scale: {
+        minReplicas: 0
+        maxReplicas: 2
+      }
+    }
+  }
+}
+
+resource frontendAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(acr.id, frontendApp.id, 'acrpull')
+  scope: acr
+  properties: {
+    principalId: frontendApp.identity.principalId
+    roleDefinitionId: acrPullRoleId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource ollamaApp 'Microsoft.App/containerApps@2024-03-01' = {
+  name: caOllamaName
+  location: location
+  properties: {
+    managedEnvironmentId: containerEnv.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: {
+        external: false
+        targetPort: 11434
+        transport: 'auto'
+      }
+    }
+    template: {
+      containers: [
+        {
+          name: 'haqi-ollama'
+          image: ollamaImage
+          resources: {
+            cpu: json('2.0')
+            memory: '4Gi'
+          }
+          env: [
+            { name: 'OLLAMA_HOST', value: '0.0.0.0:11434' }
+            { name: 'OLLAMA_KEEP_ALIVE', value: '10m' }
+          ]
+        }
+      ]
+      scale: {
+        minReplicas: 0
+        maxReplicas: 1
+      }
+    }
+  }
 }
 
 output backendUrl string = 'https://${backendApp.properties.configuration.ingress.fqdn}'
-output frontendDefaultHostname string = staticWebApp.properties.defaultHostname
+output frontendUrl string = 'https://${frontendApp.properties.configuration.ingress.fqdn}'
+output ollamaInternalFqdn string = ollamaApp.properties.configuration.ingress.fqdn
 output postgresHost string = postgres.properties.fullyQualifiedDomainName
 output acrLoginServer string = acr.properties.loginServer
+output acrName string = acr.name
 output keyVaultUri string = keyVault.properties.vaultUri
+output storageAccountName string = storage.name
