@@ -213,7 +213,7 @@ class ArabicNLPService:
             service_intents.add(insurance_intent)
         elif not service_intents:
             # Handle common Egyptian dialect synonyms and spelling variants
-            if any(term in norm for term in ("باسبور", "جواز سفر", "جواز السفر", "جواز سافر")):
+            if any(term in norm for term in ("باسبور", "بسبور", "جواز سفر", "جواز السفر", "جواز سافر")):
                 service_intents.add("passport_service")
             elif any(term in norm for term in ("توكيل", "الشهر العقاري", "شهر عقاري")):
                 service_intents.add("notary_power_of_attorney")
@@ -298,6 +298,10 @@ class ArabicNLPService:
             clarification_question = None
             clarification_options = []
         elif used_context:
+            needs_clarification = False
+            clarification_question = None
+            clarification_options = []
+        elif len(service_intents) == 1 and intent in INTENT_META and intent != "national_id_application":
             needs_clarification = False
             clarification_question = None
             clarification_options = []

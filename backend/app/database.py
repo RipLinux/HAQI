@@ -702,17 +702,35 @@ class DatabaseManager:
 
     @staticmethod
     def _infer_document_intent(title: str | None, chunk_text: str | None) -> str:
-        """Infer a supported service intent from actual document title/content without blanket matching."""
+        """Infer a supported service intent prioritizing document title over body text."""
         from app.modules.nlp.normalizer import normalize_arabic_text
         from app.services.nlp_integration import SERVICE_ENTITY_TO_INTENT
 
+        def _match_text(text_norm: str) -> str | None:
+            if not text_norm:
+                return None
+            if any(
+                normalize_arabic_text(term) in text_norm
+                for term in ("الرقم التأميني", "رقم تأميني")
+            ):
+                if any(
+                    normalize_arabic_text(action) in text_norm
+                    for action in ("تسجيل رقم تأميني", "تسجيل الرقم التأميني", "لأول مرة", "لاول مرة")
+                ):
+                    return "insurance_number_registration"
+                return "insurance_number_lookup"
+            for service_phrase in sorted(SERVICE_ENTITY_TO_INTENT, key=len, reverse=True):
+                if normalize_arabic_text(service_phrase) in text_norm:
+                    return SERVICE_ENTITY_TO_INTENT[service_phrase]
+            return None
+
+        title_norm = normalize_arabic_text(title or "")
+        title_match = _match_text(title_norm)
+        if title_match:
+            return title_match
+
         combined = normalize_arabic_text(f"{title or ''} {chunk_text or ''}")
-        if not combined:
-            return "source_document"
-        for service_phrase in sorted(SERVICE_ENTITY_TO_INTENT, key=len, reverse=True):
-            if normalize_arabic_text(service_phrase) in combined:
-                return SERVICE_ENTITY_TO_INTENT[service_phrase]
-        return "source_document"
+        return _match_text(combined) or "source_document"
 
     @staticmethod
     def _chunk_document_dict(
@@ -720,11 +738,23 @@ class DatabaseManager:
         document: OfficialDocumentORM,
         review: SourceReviewEventORM | None,
     ) -> dict[str, Any]:
-        resolved_intent_tag = (
-            DatabaseManager._infer_document_intent(document.title, chunk.chunk_text)
-            if chunk.intent_tag == "source_document"
-            else chunk.intent_tag
-        )
+        from app.services.authority_routing import chunk_matches_intent_authority
+
+        resolved_intent_tag = chunk.intent_tag
+        if resolved_intent_tag == "source_document" or not chunk_matches_intent_authority(
+            {
+                "authority_id": document.authority_id,
+                "authority": document.authority,
+                "original_url": document.original_url,
+                "doc_code": document.doc_code,
+            },
+            resolved_intent_tag,
+        ):
+            inferred = DatabaseManager._infer_document_intent(
+                document.title, chunk.chunk_text
+            )
+            if inferred != "source_document":
+                resolved_intent_tag = inferred
         item: dict[str, Any] = {
             "id": chunk.id,
             "chunk_id": chunk.chunk_id,

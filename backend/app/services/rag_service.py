@@ -471,7 +471,7 @@ class RAGOrchestratorService:
                     or (primary_authority and chunk.get("authority") == primary_authority)
                 )
             ]
-            context = ContextBuilder(max_chunks=8).build(
+            context = ContextBuilder(max_chunks=4, max_context_chars=2400).build(
                 LegacyRetrievalAdapter.convert_many(trusted_chunks)
             )
             if not context.chunks:

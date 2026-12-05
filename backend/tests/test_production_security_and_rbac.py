@@ -291,8 +291,51 @@ def test_llm_provider_retries_transient_503_and_tracks_token_usage() -> None:
 
 def test_misspelled_colloquial_queries_and_unsupported_service_handling() -> None:
     nlp = ArabicNLPService()
-    assert nlp.analyze_query("عاوز اطلع جواز سافر جديد").extracted_intent == "passport_service"
+    passport_typo = nlp.analyze_query("عاوز اطلع جواز سافر جديد")
+    assert passport_typo.extracted_intent == "passport_service"
+    assert passport_typo.needs_clarification is False
+    assert nlp.analyze_query("عايز اعمل بسبور").extracted_intent == "passport_service"
     assert nlp.analyze_query("ازاي اعمل شهاده ميلاد لابني").extracted_intent == "birth_certificate"
     assert nlp.analyze_query("شروط تكافل و كرامه ايه").extracted_intent == "social_pension_support"
     assert nlp.analyze_query("عايز اعرف رقم تاميني").extracted_intent == "insurance_number_lookup"
     assert nlp.analyze_query("ازاي اجدد رخصة القيادة؟").extracted_intent == "unknown"
+
+
+def test_infer_document_intent_for_nosi_insurance_number_sources() -> None:
+    from app.database import DatabaseManager
+
+    assert (
+        DatabaseManager._infer_document_intent(
+            "تسجيل رقم تأميني لأول مرة", "تقديم شهادة الميلاد لتسجيل رقم تأميني"
+        )
+        == "insurance_number_registration"
+    )
+    assert (
+        DatabaseManager._infer_document_intent(
+            "الاستعلام عن الرقم التأميني بالرقم القومي", "خدمة الاستعلام عن الرقم التأميني"
+        )
+        == "insurance_number_lookup"
+    )
+
+
+def test_context_builder_bounds_prompt_chars_and_preserves_full_source_url() -> None:
+    from uuid import uuid4
+
+    from app.contracts.retrieval import RetrievedChunk
+    from app.modules.rag.context_builder import ContextBuilder
+
+    long_url = "https://www.moss.gov.eg/" + ("%D8%A7" * 80)
+    chunks = [
+        RetrievedChunk(
+            chunk_id=uuid4(),
+            document_id=uuid4(),
+            text="أ" * 1000,
+            source_url=long_url,
+            retrieval_method="bm25",
+        )
+        for _ in range(5)
+    ]
+    ctx = ContextBuilder(max_chunks=4, max_context_chars=2400).build(chunks)
+    assert len(ctx.chunks) == 2
+    assert ctx.chunks[0].source_url == long_url
+    assert len(ctx.context_text) < 3000
