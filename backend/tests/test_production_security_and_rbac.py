@@ -298,7 +298,8 @@ def test_misspelled_colloquial_queries_and_unsupported_service_handling() -> Non
     assert nlp.analyze_query("ازاي اعمل شهاده ميلاد لابني").extracted_intent == "birth_certificate"
     assert nlp.analyze_query("شروط تكافل و كرامه ايه").extracted_intent == "social_pension_support"
     assert nlp.analyze_query("عايز اعرف رقم تاميني").extracted_intent == "insurance_number_lookup"
-    assert nlp.analyze_query("ازاي اجدد رخصة القيادة؟").extracted_intent == "unknown"
+    assert nlp.analyze_query("ازاي اجدد رخصة القيادة؟").extracted_intent == "driving_license"
+    assert nlp.analyze_query("ازاي افتح حساب بنكي في سويسرا؟").extracted_intent == "unknown"
 
 
 def test_infer_document_intent_for_nosi_insurance_number_sources() -> None:

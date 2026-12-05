@@ -14,9 +14,9 @@ from app.modules.nlp.normalizer import normalize_arabic_text
 
 INTENT_ROUTING_RULES: dict[str, dict[str, tuple[str, ...]]] = {
     "birth_certificate": {
-        "authority_ids": ("moi", "cso"),
-        "domains": ("moi.gov.eg", "cso.moi.gov.eg", "digital.gov.eg"),
-        "authority_hints": ("الاحوال المدنية", "الداخلية", "cso", "moi"),
+        "authority_ids": ("moi", "cso", "khadamatmisr"),
+        "domains": ("moi.gov.eg", "cso.moi.gov.eg", "khadamatmisr.gov.eg", "digital.gov.eg"),
+        "authority_hints": ("الاحوال المدنية", "الداخلية", "خدمات مصر", "cso", "moi", "khadamatmisr"),
         "required_topic_terms": (
             "birth_certificate",
             "شهادة ميلاد",
@@ -27,9 +27,9 @@ INTENT_ROUTING_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
     "national_id_application": {
-        "authority_ids": ("moi", "cso"),
-        "domains": ("moi.gov.eg", "cso.moi.gov.eg", "digital.gov.eg"),
-        "authority_hints": ("الاحوال المدنية", "الداخلية", "cso", "moi"),
+        "authority_ids": ("moi", "cso", "khadamatmisr"),
+        "domains": ("moi.gov.eg", "cso.moi.gov.eg", "khadamatmisr.gov.eg", "digital.gov.eg"),
+        "authority_hints": ("الاحوال المدنية", "الداخلية", "خدمات مصر", "cso", "moi", "khadamatmisr"),
         "required_topic_terms": (
             "national_id",
             "بطاقة الرقم القومي",
@@ -39,9 +39,9 @@ INTENT_ROUTING_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
     "family_record": {
-        "authority_ids": ("moi", "cso"),
-        "domains": ("moi.gov.eg", "cso.moi.gov.eg", "digital.gov.eg"),
-        "authority_hints": ("الاحوال المدنية", "الداخلية", "cso", "moi"),
+        "authority_ids": ("moi", "cso", "khadamatmisr"),
+        "domains": ("moi.gov.eg", "cso.moi.gov.eg", "khadamatmisr.gov.eg", "digital.gov.eg"),
+        "authority_hints": ("الاحوال المدنية", "الداخلية", "خدمات مصر", "cso", "moi", "khadamatmisr"),
         "required_topic_terms": (
             "family_record",
             "قيد عائلي",
@@ -50,9 +50,9 @@ INTENT_ROUTING_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
     "passport_service": {
-        "authority_ids": ("moi",),
-        "domains": ("moi.gov.eg",),
-        "authority_hints": ("الجوازات", "الداخلية", "moi"),
+        "authority_ids": ("moi", "khadamatmisr"),
+        "domains": ("moi.gov.eg", "khadamatmisr.gov.eg"),
+        "authority_hints": ("الجوازات", "الداخلية", "خدمات مصر", "moi", "khadamatmisr"),
         "required_topic_terms": (
             "passport",
             "جواز السفر",
@@ -83,24 +83,27 @@ INTENT_ROUTING_RULES: dict[str, dict[str, tuple[str, ...]]] = {
             "الشهر العقاري",
             "التوثيق",
             "moj-notary",
+            "اقرار رسمي",
+            "عقد بيع",
         ),
     },
     "insurance_number_lookup": {
-        "authority_ids": ("nosi",),
-        "domains": ("nosi.gov.eg",),
-        "authority_hints": ("التامين الاجتماعي", "التامينات", "nosi"),
+        "authority_ids": ("nosi", "khadamatmisr"),
+        "domains": ("nosi.gov.eg", "khadamatmisr.gov.eg"),
+        "authority_hints": ("التامين الاجتماعي", "التامينات", "خدمات مصر", "nosi", "khadamatmisr"),
         "required_topic_terms": (
             "insurance_number",
             "الرقم التاميني",
             "رقم تاميني",
+            "مؤمن عليه",
             "getinsureddetails",
             "nosi-insurance-number",
         ),
     },
     "insurance_number_registration": {
-        "authority_ids": ("nosi",),
-        "domains": ("nosi.gov.eg",),
-        "authority_hints": ("التامين الاجتماعي", "التامينات", "nosi"),
+        "authority_ids": ("nosi", "khadamatmisr"),
+        "domains": ("nosi.gov.eg", "khadamatmisr.gov.eg"),
+        "authority_hints": ("التامين الاجتماعي", "التامينات", "خدمات مصر", "nosi", "khadamatmisr"),
         "required_topic_terms": (
             "insurance_number",
             "تسجيل رقم تاميني",
@@ -121,24 +124,26 @@ INTENT_ROUTING_RULES: dict[str, dict[str, tuple[str, ...]]] = {
         ),
     },
     "pension_payment_channel": {
-        "authority_ids": ("nosi",),
-        "domains": ("nosi.gov.eg",),
-        "authority_hints": ("التامين الاجتماعي", "التامينات", "nosi"),
+        "authority_ids": ("nosi", "khadamatmisr"),
+        "domains": ("nosi.gov.eg", "khadamatmisr.gov.eg"),
+        "authority_hints": ("التامين الاجتماعي", "التامينات", "خدمات مصر", "nosi", "khadamatmisr"),
         "required_topic_terms": (
             "pension_payment",
             "جهة صرف المعاش",
             "تعديل جهة صرف",
             "صرف المعاش",
+            "معاشات",
             "nosi-pension-payment",
         ),
     },
     "pension_payment_lookup": {
-        "authority_ids": ("nosi",),
-        "domains": ("nosi.gov.eg",),
-        "authority_hints": ("التامين الاجتماعي", "التامينات", "nosi"),
+        "authority_ids": ("nosi", "khadamatmisr"),
+        "domains": ("nosi.gov.eg", "khadamatmisr.gov.eg"),
+        "authority_hints": ("التامين الاجتماعي", "التامينات", "خدمات مصر", "nosi", "khadamatmisr"),
         "required_topic_terms": (
             "pension_payment",
             "المعاش المنصرف",
+            "استعلام معاشات",
             "خدمة تامينية",
             "صرف المعاش",
             "nosi-pension-payment",
@@ -146,13 +151,39 @@ INTENT_ROUTING_RULES: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "employment_certificate": {
         "authority_ids": ("mol", "mcit"),
-        "domains": ("manpower.gov.eg", "mcit.gov.eg", "digital.gov.eg"),
+        "domains": ("labour.gov.eg", "manpower.gov.eg", "mcit.gov.eg", "digital.gov.eg"),
         "authority_hints": ("العمل", "القوى العاملة", "كعب العمل", "mol", "mcit"),
         "required_topic_terms": (
             "employment_certificate",
             "كعب العمل",
             "شهادة القيد",
+            "العمل",
             "mol-employment",
+        ),
+    },
+    "driving_license": {
+        "authority_ids": ("moi", "khadamatmisr", "cairo_gov"),
+        "domains": ("moi.gov.eg", "traffic.moi.gov.eg", "khadamatmisr.gov.eg", "cairo.gov.eg", "digital.gov.eg"),
+        "authority_hints": ("المرور", "رخصة القيادة", "الداخلية", "محافظة القاهرة", "خدمات مصر", "moi", "khadamatmisr", "cairo_gov"),
+        "required_topic_terms": (
+            "driving_license",
+            "رخصة قيادة",
+            "رخصة القيادة",
+            "المخالفات المرورية",
+            "مخالفات المرور",
+            "براءة الذمة",
+            "المرور",
+        ),
+    },
+    "criminal_record": {
+        "authority_ids": ("moi", "khadamatmisr"),
+        "domains": ("moi.gov.eg", "khadamatmisr.gov.eg"),
+        "authority_hints": ("الادلة الجنائية", "الداخلية", "خدمات مصر", "moi", "khadamatmisr"),
+        "required_topic_terms": (
+            "criminal_record",
+            "فيش جنائي",
+            "فيش وتشبيه",
+            "صحيفة الحالة الجنائية",
         ),
     },
 }

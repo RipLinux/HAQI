@@ -16,6 +16,7 @@ SERVICE_ENTITY_TO_INTENT: dict[str, str] = {
     "وثيقة ميلاد": "birth_certificate",
     "قيد عائلي مميكن": "family_record",
     "القيد العائلي": "family_record",
+    "قيد عائلي": "family_record",
     "توكيل رسمي عام": "notary_power_of_attorney",
     "توكيل رسمي": "notary_power_of_attorney",
     "توكيل عام": "notary_power_of_attorney",
@@ -35,10 +36,22 @@ SERVICE_ENTITY_TO_INTENT: dict[str, str] = {
     "الباسبور": "passport_service",
     "باسبور": "passport_service",
     "كعب العمل": "employment_certificate",
+    "كعب عمل": "employment_certificate",
     "شهادة القيد": "employment_certificate",
     "مدد الاشتراك في التأمين الاجتماعي": "insurance_periods",
     "المعاش المنصرف": "pension_payment_lookup",
+    "الاستعلام عن المعاش": "pension_payment_lookup",
+    "استعلام معاشات": "pension_payment_lookup",
     "تعديل جهة صرف المعاش": "pension_payment_channel",
+    "صرف المعاش": "pension_payment_channel",
+    "رخصة القيادة": "driving_license",
+    "رخصة قيادة": "driving_license",
+    "المخالفات المرورية": "driving_license",
+    "مخالفات المرور": "driving_license",
+    "براءة الذمة": "driving_license",
+    "فيش جنائي": "criminal_record",
+    "فيش وتشبيه": "criminal_record",
+    "صحيفة الحالة الجنائية": "criminal_record",
 }
 
 INTENT_META: dict[str, tuple[str, str]] = {
@@ -86,6 +99,14 @@ INTENT_META: dict[str, tuple[str, str]] = {
     "insurance_number_registration": (
         "تسجيل رقم تأميني لأول مرة",
         "الهيئة القومية للتأمين الاجتماعي",
+    ),
+    "driving_license": (
+        "خدمات رخصة القيادة والمرور",
+        "الإدارة العامة للمرور",
+    ),
+    "criminal_record": (
+        "إصدار صحيفة الحالة الجنائية (الفيش الجنائي)",
+        "الأدلة الجنائية — وزارة الداخلية",
     ),
 }
 
@@ -227,6 +248,16 @@ class ArabicNLPService:
                 service_intents.add("social_pension_support")
             elif any(term in norm for term in ("شهاده ميلاد", "شهادة ميلاد", "وثيقه ميلاد", "وثيقة ميلاد")):
                 service_intents.add("birth_certificate")
+            elif any(term in norm for term in ("رخصه القياده", "رخصة القيادة", "رخصه قياده", "رخصة قيادة", "مخالفات المرور", "المخالفات المروريه")):
+                service_intents.add("driving_license")
+            elif any(term in norm for term in ("كعب عمل", "كعب العمل", "شهاده القيد", "شهادة القيد")):
+                service_intents.add("employment_certificate")
+            elif any(term in norm for term in ("فيش", "الحاله الجنائيه", "الحالة الجنائية")):
+                service_intents.add("criminal_record")
+            elif any(term in norm for term in ("الاستعلام عن المعاش", "استعلام عن المعاش", "استعلام معاشات")):
+                service_intents.add("pension_payment_lookup")
+            elif any(term in norm for term in ("صرف المعاش", "جهه صرف المعاش", "جهة صرف المعاش")):
+                service_intents.add("pension_payment_channel")
 
         intent = next(iter(service_intents)) if len(service_intents) == 1 else "unknown"
         intent_ar = "غير محدد (Unknown Intent)"

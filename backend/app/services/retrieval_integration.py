@@ -190,6 +190,7 @@ class HybridRetrievalService:
                     chunk
                     for chunk in semantic_ranked
                     if self._is_verified_active_source(chunk)
+                    and chunk_matches_intent_authority(chunk, nlp_result.extracted_intent)
                 ]
             except RuntimeError:
                 # Non-PostgreSQL or unconfigured vector backend falls back safely to BM25.
