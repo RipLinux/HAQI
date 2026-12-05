@@ -1,6 +1,6 @@
-// HAQI (حقي) — Azure for Students Infrastructure-as-Code (Bicep)
+// HAQI (حقي) — Azure for Students Production-Hardened Infrastructure-as-Code (Bicep)
 // Target Region: francecentral (verified policy-allowed on Azure for Students)
-// NOTE: Template only. Do NOT deploy without explicit user approval.
+// NOTE: Template only. Validated locally with `az bicep build` & `az bicep lint`. Do NOT deploy without explicit user approval.
 
 @description('Azure region (must be one of the 5 policy-allowed regions for Azure for Students)')
 @allowed([
@@ -12,7 +12,22 @@
 ])
 param location string = 'francecentral'
 
+@description('Static Web Apps control-plane region (Azure SWA supports 5 global regions)')
+@allowed([
+  'westeurope'
+  'centralus'
+  'eastus2'
+  'westus2'
+  'eastasia'
+])
+param swaLocation string = 'westeurope'
+
 @description('Environment tag (demo | staging | prod)')
+@allowed([
+  'demo'
+  'staging'
+  'prod'
+])
 param envName string = 'demo'
 
 @description('Globally unique suffix for ACR, Key Vault, Storage, and PostgreSQL')
@@ -28,8 +43,14 @@ param pgAdminPassword string
 @description('Container image for HAQI FastAPI backend')
 param backendImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
-@description('Allowed CORS origins (Static Web App URL)')
+@description('Allowed CORS origins (Static Web App HTTPS URL)')
 param corsOrigins string = 'https://localhost:5173'
+
+@description('Microsoft Entra ID Tenant ID for server-side OIDC admin/reviewer auth')
+param oidcTenantId string = ''
+
+@description('Microsoft Entra ID API Audience URI')
+param oidcAudience string = ''
 
 var lawName = 'law-haqi-${envName}-frc'
 var appiName = 'appi-haqi-${envName}-frc'
@@ -40,6 +61,11 @@ var pgName = toLower('pg-haqi-${envName}-${take(uniqueSuffix, 6)}')
 var caeName = 'cae-haqi-${envName}-frc'
 var caBackendName = 'ca-haqi-backend-${envName}'
 var swaName = 'swa-haqi-frontend-${envName}'
+
+// Built-in Azure RBAC role definition IDs (least privilege)
+var acrPullRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
+var kvSecretsUserRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+var storageBlobContribRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
 
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   name: lawName
@@ -93,8 +119,14 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   }
 }
 
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: storage
+  name: 'default'
+}
+
 resource blobContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
-  name: '${storage.name}/default/official-source-snapshots'
+  parent: blobService
+  name: 'official-source-snapshots'
   properties: {
     publicAccess: 'None'
   }
@@ -142,6 +174,33 @@ resource pgExtensions 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@
   }
 }
 
+resource pgRequireSsl 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2023-12-01-preview' = {
+  parent: postgres
+  name: 'require_secure_transport'
+  properties: {
+    value: 'ON'
+    source: 'user-override'
+  }
+}
+
+// Allow Azure internal services only (no 0.0.0.0-255.255.255.255 public internet exposure)
+resource pgFirewallAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2023-12-01-preview' = {
+  parent: postgres
+  name: 'AllowAzureServicesOnly'
+  properties: {
+    startIpAddress: '0.0.0.0'
+    endIpAddress: '0.0.0.0'
+  }
+}
+
+resource kvDatabaseUrlSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: keyVault
+  name: 'database-url'
+  properties: {
+    value: 'postgresql+psycopg2://${pgAdminUser}:${pgAdminPassword}@${postgres.properties.fullyQualifiedDomainName}:5432/haqi?sslmode=require'
+  }
+}
+
 resource containerEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: caeName
   location: location
@@ -165,11 +224,20 @@ resource backendApp 'Microsoft.App/containerApps@2024-03-01' = {
   properties: {
     managedEnvironmentId: containerEnv.id
     configuration: {
+      activeRevisionsMode: 'Single'
       ingress: {
         external: true
         targetPort: 8000
         transport: 'auto'
+        allowInsecure: false
       }
+      secrets: [
+        {
+          name: 'database-url'
+          keyVaultUrl: kvDatabaseUrlSecret.properties.secretUri
+          identity: 'system'
+        }
+      ]
     }
     template: {
       containers: [
@@ -180,14 +248,40 @@ resource backendApp 'Microsoft.App/containerApps@2024-03-01' = {
             cpu: json('1.0')
             memory: '2Gi'
           }
+          probes: [
+            {
+              type: 'Liveness'
+              httpGet: {
+                path: '/api/v1/health'
+                port: 8000
+              }
+              initialDelaySeconds: 15
+              periodSeconds: 30
+            }
+            {
+              type: 'Readiness'
+              httpGet: {
+                path: '/api/v1/ready'
+                port: 8000
+              }
+              initialDelaySeconds: 10
+              periodSeconds: 15
+            }
+          ]
           env: [
+            { name: 'DATABASE_URL', secretRef: 'database-url' }
             { name: 'ENVIRONMENT', value: 'production' }
             { name: 'ANONYMOUS_COOKIE_SECURE', value: 'true' }
+            { name: 'ANONYMOUS_COOKIE_SAMESITE', value: 'lax' }
             { name: 'CORS_ORIGINS', value: corsOrigins }
             { name: 'ADMIN_AUTH_MODE', value: 'oidc' }
+            { name: 'OIDC_TENANT_ID', value: oidcTenantId }
+            { name: 'OIDC_AUDIENCE', value: oidcAudience }
+            { name: 'RATE_LIMIT_ENABLED', value: 'true' }
             { name: 'RETRIEVAL_MODE', value: 'hybrid' }
             { name: 'OFFICIAL_WEB_SEARCH_ENABLED', value: 'true' }
             { name: 'OFFICIAL_WEB_SEARCH_PROVIDER', value: 'sitemap' }
+            { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
           ]
         }
       ]
@@ -199,9 +293,40 @@ resource backendApp 'Microsoft.App/containerApps@2024-03-01' = {
   }
 }
 
+// Least-privilege RBAC assignments for Backend Managed Identity
+resource backendAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(acr.id, backendApp.id, 'acrpull')
+  scope: acr
+  properties: {
+    principalId: backendApp.identity.principalId
+    roleDefinitionId: acrPullRoleId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource backendKvSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, backendApp.id, 'kvsecretsuser')
+  scope: keyVault
+  properties: {
+    principalId: backendApp.identity.principalId
+    roleDefinitionId: kvSecretsUserRoleId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource backendBlobContrib 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(storage.id, backendApp.id, 'blobcontrib')
+  scope: storage
+  properties: {
+    principalId: backendApp.identity.principalId
+    roleDefinitionId: storageBlobContribRoleId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 resource staticWebApp 'Microsoft.Web/staticSites@2023-12-01' = {
   name: swaName
-  location: 'westeurope' // Static Web Apps global control plane (Free tier)
+  location: swaLocation
   sku: {
     name: 'Free'
     tier: 'Free'

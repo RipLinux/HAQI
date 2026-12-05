@@ -219,3 +219,80 @@ def test_egyptian_dialect_and_nosi_notary_validation_regression() -> None:
     report = evidence_validator.validate_evidence(nlp_nosi, [nosi_chunk])
     assert report.is_sufficient is True
     assert report.decision_path == "path_1_verified_context"
+
+
+# ============================================================================
+# 4. Cloud/Local LLM Retry, Token Tracking & Misspelled Colloquial Tests
+# ============================================================================
+
+
+def test_llm_provider_retries_transient_503_and_tracks_token_usage() -> None:
+    import httpx
+    from app.modules.rag.llm.openai_compatible import (
+        LLMAuthError,
+        OpenAICompatibleAPIProvider,
+    )
+
+    attempts = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            return httpx.Response(503, json={"error": "temporary overload"})
+        return httpx.Response(
+            200,
+            json={
+                "model": "qwen3-serverless",
+                "choices": [{"message": {"content": "المستندات المطلوبة هي صورة البطاقة [E1]."}}],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 25, "total_tokens": 145},
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    provider = OpenAICompatibleAPIProvider(
+        base_url="https://foundry.example.com/v1",
+        model_id="qwen3-serverless",
+        api_key="test-key",
+        max_retries=1,
+        retry_backoff_seconds=0.0,
+        http_client=client,
+    )
+    out = provider.generate("You are HAQI.", "ما هي المستندات؟")
+    assert "[E1]" in out
+    assert attempts["count"] == 2
+    assert provider.last_token_usage == {
+        "prompt_tokens": 120,
+        "completion_tokens": 25,
+        "total_tokens": 145,
+    }
+    assert provider.cumulative_token_usage["requests_count"] == 1
+    assert provider.cumulative_token_usage["total_tokens"] == 145
+
+    # Auth errors (401) must NEVER be retried
+    auth_attempts = {"count": 0}
+
+    def auth_fail_handler(request: httpx.Request) -> httpx.Response:
+        auth_attempts["count"] += 1
+        return httpx.Response(401, json={"error": "unauthorized"})
+
+    bad_provider = OpenAICompatibleAPIProvider(
+        base_url="https://foundry.example.com/v1",
+        model_id="qwen3-serverless",
+        api_key="bad-key",
+        max_retries=2,
+        retry_backoff_seconds=0.0,
+        http_client=httpx.Client(transport=httpx.MockTransport(auth_fail_handler)),
+    )
+    import pytest
+    with pytest.raises(LLMAuthError):
+        bad_provider.generate("You are HAQI.", "سؤال")
+    assert auth_attempts["count"] == 1
+
+
+def test_misspelled_colloquial_queries_and_unsupported_service_handling() -> None:
+    nlp = ArabicNLPService()
+    assert nlp.analyze_query("عاوز اطلع جواز سافر جديد").extracted_intent == "passport_service"
+    assert nlp.analyze_query("ازاي اعمل شهاده ميلاد لابني").extracted_intent == "birth_certificate"
+    assert nlp.analyze_query("شروط تكافل و كرامه ايه").extracted_intent == "social_pension_support"
+    assert nlp.analyze_query("عايز اعرف رقم تاميني").extracted_intent == "insurance_number_lookup"
+    assert nlp.analyze_query("ازاي اجدد رخصة القيادة؟").extracted_intent == "unknown"

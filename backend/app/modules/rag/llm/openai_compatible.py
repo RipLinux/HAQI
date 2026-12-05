@@ -66,6 +66,8 @@ class _OpenAICompatibleBaseProvider:
         max_output_tokens: int = 512,
         context_length: int = 4096,
         require_api_key: bool = False,
+        max_retries: int = 1,
+        retry_backoff_seconds: float = 0.25,
         http_client: httpx.Client | None = None,
     ) -> None:
         cleaned_url = (base_url or "").strip().rstrip("/")
@@ -86,7 +88,30 @@ class _OpenAICompatibleBaseProvider:
         self.context_length = context_length
         self._api_key = api_key.strip() if (api_key and api_key.strip()) else None
         self._require_api_key = require_api_key
+        self._max_retries = max(0, min(int(max_retries), 3))
+        self._retry_backoff_seconds = max(0.0, float(retry_backoff_seconds))
         self._injected_client = http_client
+        self.last_token_usage: dict[str, int] | None = None
+        self.cumulative_token_usage: dict[str, int] = {
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "requests_count": 0,
+        }
+
+    def _record_usage(self, prompt_tokens: int, completion_tokens: int) -> None:
+        p = max(0, int(prompt_tokens))
+        c = max(0, int(completion_tokens))
+        t = p + c
+        self.last_token_usage = {
+            "prompt_tokens": p,
+            "completion_tokens": c,
+            "total_tokens": t,
+        }
+        self.cumulative_token_usage["prompt_tokens"] += p
+        self.cumulative_token_usage["completion_tokens"] += c
+        self.cumulative_token_usage["total_tokens"] += t
+        self.cumulative_token_usage["requests_count"] += 1
 
     def _headers(self) -> dict[str, str]:
         headers = {
@@ -150,7 +175,26 @@ class _OpenAICompatibleBaseProvider:
             **self._extra_chat_payload(),
         }
 
-        response = self._request("POST", "/chat/completions", json_body=payload)
+        response: httpx.Response | None = None
+        last_exc: Exception | None = None
+        for attempt in range(self._max_retries + 1):
+            try:
+                response = self._request("POST", "/chat/completions", json_body=payload)
+            except (LLMTimeoutError, LLMConnectionError) as exc:
+                last_exc = exc
+                if attempt < self._max_retries:
+                    if self._retry_backoff_seconds > 0:
+                        time.sleep(self._retry_backoff_seconds * (attempt + 1))
+                    continue
+                raise
+            if response.status_code in {429, 502, 503, 504} and attempt < self._max_retries:
+                if self._retry_backoff_seconds > 0:
+                    time.sleep(self._retry_backoff_seconds * (attempt + 1))
+                continue
+            break
+
+        if response is None:
+            raise last_exc or LLMProviderError("LLM provider returned no response")
         if response.status_code in {401, 403}:
             raise LLMAuthError("LLM provider rejected authentication credentials")
         if response.status_code >= 400:
@@ -163,6 +207,13 @@ class _OpenAICompatibleBaseProvider:
         except ValueError as exc:
             raise LLMProviderError("LLM provider returned invalid JSON") from exc
 
+        usage = data.get("usage")
+        if isinstance(usage, dict):
+            self._record_usage(
+                usage.get("prompt_tokens", 0),
+                usage.get("completion_tokens", 0),
+            )
+
         try:
             choices = data["choices"]
             if not isinstance(choices, list) or not choices:
@@ -172,6 +223,11 @@ class _OpenAICompatibleBaseProvider:
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMProviderError("LLM provider returned a malformed response payload") from exc
 
+        if "prompt_eval_count" in data or "eval_count" in data:
+            self._record_usage(
+                data.get("prompt_eval_count", 0),
+                data.get("eval_count", 0),
+            )
         self.model_version = (
             reported_model.strip()
             if isinstance(reported_model, str) and reported_model.strip()
@@ -345,6 +401,11 @@ class OllamaLocalProvider(_OpenAICompatibleBaseProvider):
         except (KeyError, TypeError) as exc:
             raise LLMProviderError("LLM provider returned a malformed response payload") from exc
 
+        if "prompt_eval_count" in data or "eval_count" in data:
+            self._record_usage(
+                data.get("prompt_eval_count", 0),
+                data.get("eval_count", 0),
+            )
         self.model_version = (
             reported_model.strip()
             if isinstance(reported_model, str) and reported_model.strip()
@@ -390,6 +451,8 @@ class OpenAICompatibleAPIProvider(_OpenAICompatibleBaseProvider):
         timeout_seconds: float = 60.0,
         max_output_tokens: int = 512,
         context_length: int = 4096,
+        max_retries: int = 1,
+        retry_backoff_seconds: float = 0.25,
         http_client: httpx.Client | None = None,
     ) -> None:
         super().__init__(
@@ -400,5 +463,7 @@ class OpenAICompatibleAPIProvider(_OpenAICompatibleBaseProvider):
             max_output_tokens=max_output_tokens,
             context_length=context_length,
             require_api_key=True,
+            max_retries=max_retries,
+            retry_backoff_seconds=retry_backoff_seconds,
             http_client=http_client,
         )

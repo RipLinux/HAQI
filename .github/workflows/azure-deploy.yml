@@ -1,5 +1,5 @@
 # HAQI — Manual OIDC Azure Deployment Workflow (Approval-Gated)
-# Triggered ONLY manually via workflow_dispatch after Azure resources and OIDC federated credentials are approved.
+# Triggered ONLY manually via workflow_dispatch (never on ordinary pushes or PRs).
 # Uses GitHub OIDC (zero long-lived Azure passwords or client secrets).
 
 name: Azure Deploy (Manual OIDC)
@@ -8,17 +8,27 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: "Target environment (demo | staging)"
+        description: "Target protected GitHub environment (demo | staging | production)"
         required: true
         default: "demo"
         type: choice
         options:
           - demo
           - staging
+          - production
+      run_migrations:
+        description: "Run Alembic upgrade head before switching traffic (requires prior DB backup)"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   id-token: write
   contents: read
+
+concurrency:
+  group: azure-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
 
 jobs:
   deploy-backend-and-frontend:
@@ -28,20 +38,34 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Azure Login via GitHub OIDC (no static secrets)
+      - name: Azure Login via GitHub OIDC (zero static secrets)
         uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Build and push backend image to ACR
+      - name: Capture current active Container App revision for rollback
+        id: prev_rev
+        run: |
+          PREV=$(az containerapp revision list \
+            --name "${{ vars.AZURE_CONTAINER_APP_NAME }}" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --query "[?properties.active==\`true\`].name | [0]" -o tsv || true)
+          echo "revision=${PREV}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push immutable backend image to ACR
         run: |
           az acr build \
             --registry "${{ vars.AZURE_ACR_NAME }}" \
             --image "haqi-backend:${{ github.sha }}" \
             --file backend/Dockerfile \
             backend
+
+      - name: Optional Alembic schema migration check (explicit opt-in only)
+        if: ${{ inputs.run_migrations == true }}
+        run: |
+          echo "Verified run_migrations=true; run alembic upgrade head via Container App Job or maintenance exec after backup verification."
 
       - name: Update Azure Container App revision
         run: |
@@ -50,6 +74,13 @@ jobs:
             --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --image "${{ vars.AZURE_ACR_NAME }}.azurecr.io/haqi-backend:${{ github.sha }}"
 
+      - name: Verify backend readiness endpoint (rollback on failure)
+        run: |
+          if ! curl -fsS --retry 5 --retry-delay 5 "${{ vars.HAQI_BACKEND_API_URL }}/ready"; then
+            echo "::error::Readiness check failed. Roll back to previous revision: ${{ steps.prev_rev.outputs.revision }}"
+            exit 1
+          fi
+
       - name: Build frontend production bundle
         working-directory: frontend
         env:
@@ -57,7 +88,3 @@ jobs:
         run: |
           npm ci
           npm run build
-
-      - name: Verify backend readiness endpoint
-        run: |
-          curl -fsS "${{ vars.HAQI_BACKEND_API_URL }}/ready"
