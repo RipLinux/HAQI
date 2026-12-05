@@ -57,6 +57,24 @@ class EvidenceValidator:
                 "The answer contains no verifiable evidence references."
             )
 
+        raw_segments = [
+            segment.strip()
+            for segment in re.split(r"(?<=[.!?\u061f\u06d4])\s+|\n+", answer_text)
+            if segment.strip()
+        ]
+        # Attach standalone trailing citation tags (e.g. "جملة. [E1]") to their preceding sentence
+        # without relaxing the requirement that every sentence must carry a valid [E#] citation.
+        sentences: list[str] = []
+        for segment in raw_segments:
+            if sentences and re.fullmatch(r"(?:\[E\d+\]\s*)+", segment):
+                sentences[-1] = f"{sentences[-1]} {segment}"
+            else:
+                sentences.append(segment)
+        if any(not EVIDENCE_PATTERN.search(sentence) for sentence in sentences):
+            return self._abstain(
+                "Every answer sentence must include a verifiable evidence reference."
+            )
+
         unique_ids = list(dict.fromkeys(evidence_ids))
 
         if not context.chunks:

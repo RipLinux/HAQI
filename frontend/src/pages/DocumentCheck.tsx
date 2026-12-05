@@ -4,6 +4,7 @@ import Shell from "../components/layout/Shell";
 import { disclaimer } from "../data/services";
 import { checkEligibility, getServices } from "../services/api";
 import type { ApiService, EligibilityResult } from "../types/api";
+import { verificationLabels } from "../utils/sourceVerification";
 
 const idScenarios: Record<string, string> = {
   first_time: "دي أول بطاقة ليا",
@@ -214,7 +215,13 @@ function EligibilityForm({ service, initialDocuments = [] }: { service: ApiServi
             {result.missing_documents.length > 0
               ? <ul>{result.missing_documents.map((document) => <li key={document}>{document}</li>)}</ul>
               : <p>كل المستندات المدرجة متوفرة حسب اختياراتك.</p>}
-            <p>{result.official_reference.title} — تاريخ التحقق {result.official_reference.verification_date || "غير مسجل"}</p>
+            <p>
+              {result.official_reference.title} — حالة المراجعة:{" "}
+              {verificationLabels[result.official_reference.verification_status]}
+              {result.official_reference.reviewed_at
+                ? ` — آخر مراجعة مسجلة ${result.official_reference.reviewed_at}`
+                : ""}
+            </p>
             <p>{disclaimer}</p>
           </section>
         </>

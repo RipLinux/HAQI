@@ -4,6 +4,7 @@
 from app.contracts.query import UserQuery
 from app.modules.rag.context_builder import ContextBuildResult
 from app.modules.rag.llm.base import LLMProvider
+from app.modules.rag.llm.config import GenerationIdentity, LLMProviderError
 from app.modules.rag.prompt_builder import PromptBuilder
 
 
@@ -25,6 +26,15 @@ class AnswerGenerator:
     ) -> str:
         """Generate an answer from the user query and retrieved context."""
 
+        response, _ = self.generate_with_metadata(query, context)
+        return response
+
+    def generate_with_metadata(
+        self,
+        query: UserQuery,
+        context: ContextBuildResult,
+    ) -> tuple[str, GenerationIdentity]:
+        """Generate an answer and capture the provider/model identity."""
         prompt = self.prompt_builder.build(query, context)
 
         response = self.provider.generate(
@@ -33,6 +43,13 @@ class AnswerGenerator:
         )
 
         if not isinstance(response, str) or not response.strip():
-            raise RuntimeError("LLM provider returned an empty or invalid response")
+            raise LLMProviderError("LLM provider returned an empty or invalid response")
 
-        return response.strip()
+        identity = GenerationIdentity(
+            provider_id=str(
+                getattr(self.provider, "provider_id", type(self.provider).__name__)
+            ),
+            model_id=str(getattr(self.provider, "model_id", "unreported")),
+            model_version=getattr(self.provider, "model_version", None),
+        )
+        return response.strip(), identity

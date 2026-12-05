@@ -1,0 +1,43 @@
+# HAQI — Agent Handoff & Session Continuity Log
+
+> **Last Updated:** 2026-12-05 | **Primary Agent:** Google Antigravity (VS Code)
+
+## 1. Current Repository & Git State
+- **Workspace:** `D:\my-files\Courses\DEPI,AMIT,Microsoft Machine Learning Course\final-project\HAQI`
+- **Remote:** `origin` → `https://github.com/RipLinux/HAQI.git` (Git Credential Manager authenticated)
+- **Active Branch:** `transfer/device-b-acceptance-2026-12-05`
+- **Last Verified Commit SHA:** `5f72bd3` *(pending update immediately after consolidated milestone push)*
+- **CI Workflow:** `.github/workflows/ci.yml` (runs `uv run ruff check .`, `uv run pytest`, `npm ci`, `npm run build`, and Playwright browser tests on push and PR).
+
+## 2. Implemented Functionality & Verified Baseline
+- **Local LLM Baseline (Exclusive):** `qwen3.5:2b-q4_K_M` via Ollama (`http://127.0.0.1:11434/v1`, `LLM_CONTEXT_LENGTH=4096`, `think: false`, `100% GPU` / `1.6 GB` VRAM on RTX 3050 Laptop 4GB).
+- **Hybrid Retrieval:** BM25 + `intfloat/multilingual-e5-small` via RRF (`RETRIEVAL_MODE=hybrid`, 14 E5 embeddings persisted in `haqi_acceptance_20261205`).
+- **Official Government Web Search (`backend/app/modules/search/`):** `OfficialGovernmentSearchService` + `OfficialWebSearchProvider` (`IndexedDocumentsSearchProvider`, `OfficialSitemapSearchProvider`, optional `ExternalSearchApiProvider` disabled by default; PII-stripped queries; SSRF-protected `fetch_official_url`; search snippets never treated as evidence).
+- **Strict Authority Routing (`backend/app/services/authority_routing.py`):** Fixed the critical birth-certificate regression (`إزاي أطلع شهادة ميلاد لابني؟` now routes strictly to Civil Status / MOI and safely abstains with ZERO NOSI leakage) and cross-session authority leakage (`UNRELATED_TOPIC_CUES`).
+- **Strict Evidence-Only Missing-Fact Detection (`backend/app/modules/rag/evidence_coverage.py`):** Distinguishes `explicitly_stated`, `explicitly_not_applicable`, `not_mentioned_in_source`, and `no_official_evidence`; rejects unsupported "free/zero-fee" claims; surfaces RTL transparency banners in `frontend/src/pages/Assistant.tsx`.
+- **Official Source Inventory (12 Audited):**
+  - **7 Provisionally Verified (4 Authorities):** `PILOT-MOSS-1` (`moss.gov.eg`), `MOI-PASSPORT-2025-V2` (`moi.gov.eg`), `MOJ-NOTARY-2025-V1` (`khadamatmisr.gov.eg`), and 4 `NOSI` sources (`nosi.gov.eg`, including `NOSI-INSURANCE-NUMBER-REGISTRATION` recovered via Arabic URL percent-encoding). All retain the explicit provisional AI-assisted review disclaimer.
+  - **5 Not Auto-Approved (Truthfully Classified):** `MOSS-PENSION-2025-V2` (`DUPLICATE_SOURCE`), `CSO-NID-2025-V3` (`LOGIN_REQUIRED`), `CSO-CERT-2025-V2` (`CONTENT_EXTRACTION_FAILED`), `NOSI-INSURANCE-PERIODS` (`LOGIN_REQUIRED`), `MOL-EMPLOYMENT-CERTIFICATE-2026` (`OFFICIAL_SOURCE_BUT_FETCH_FAILED`, with live `https://www.labour.gov.eg/` noted for future human review).
+
+## 3. Last Verified Test Outcomes
+- **Backend Pytest:** `274 passed, 0 failed` (`.venv\Scripts\pytest.exe backend/tests -q`)
+- **Backend Lint:** `All checks passed!` (`.venv\Scripts\ruff.exe check backend`)
+- **Frontend Production Build:** `PASS` (`tsc -b && vite build` in `227 ms`)
+- **Live Website UI Acceptance (Playwright Chromium on `http://localhost:5173/assistant`, Qwen 2B):** 9/9 scenarios verified with `dir="rtl"`, `CONSOLE_ERRORS=0`, zero cross-authority leakage, and zero invented fees/durations/income limits.
+
+## 4. Database & Active Local Services State
+- **Protected Local Databases (Never Drop/Overwrite):** `haqi` (PG 5432), `haqi_acceptance_20261205` (PG 5432, Alembic head `9e2f4a7c8b10`, 7 verified sources, 14 E5 embeddings), `haqi_dev` (PG 5433), `backend/haqi_local.db` (SQLite). Backups stored outside repo at `C:\HAQI-backups\2026-12-05_1835\`.
+- **Local Dev Daemons:** Stopped during server restart; restart on demand via `start_backend_acceptance.py` (`8000`) and `cd frontend && npm run dev` (`5173`). Docker PostgreSQL (`5432`/`5433`) and Ollama (`11434`) remain installed locally.
+
+## 5. Azure for Students Read-Only Preflight (2026-12-05 — NO DEPLOYMENT)
+- **CLI & Auth:** `azure-cli 2.94.0` installed and logged in (`Azure for Students`, State: **`Enabled`**, `AzureCloud`; subscription ID and identity redacted).
+- **Policy-Allowed Deployment Regions (5):** `francecentral`, `germanywestcentral`, `spaincentral`, `switzerlandnorth`, `denmarkeast` (recommended closest EU regions for Egypt: **`francecentral`** or **`germanywestcentral`**).
+- **Resource Providers:**
+  - **Registered:** `Microsoft.ContainerRegistry`, `Microsoft.KeyVault`, `Microsoft.Storage`, `Microsoft.OperationalInsights`, `Microsoft.Insights`.
+  - **NotRegistered (needed before deployment):** `Microsoft.App`, `Microsoft.Web`, `Microsoft.DBforPostgreSQL`.
+- **Full Proposal:** See `docs/AZURE_MIGRATION_ASSESSMENT.md`. **No Azure resources created.**
+
+## 6. Remaining Tasks & Recommended Next Task
+1. **Immediate Next Task:** Present the Azure for Students deployment approval package (exact resource names in `francecentral`, SKUs, student-credit estimate, provider registrations for `Microsoft.App` / `Microsoft.Web` / `Microsoft.DBforPostgreSQL`, and GitHub OIDC setup) and wait for explicit user approval before provisioning any cloud resources.
+2. **Application Quality Improvements:** Investigate why `NOSI-INSURANCE-NUMBER-REGISTRATION` and `MOJ-NOTARY-2025-V1` still trigger `safe_abstention` in live UI retrieval despite passing authority routing (source identity / URL encoding check in `evidence_validator`), and improve Qwen 2B direct-generation pass rate without weakening `EvidenceValidator`.
+3. **Production Blockers:** Individual reviewer auth (Entra ID / OIDC replacing shared `X-Admin-Key`), final human source verification, and onboarding open official documents for the 5 blocked/login-gated services.

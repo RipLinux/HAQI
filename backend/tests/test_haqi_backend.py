@@ -15,6 +15,7 @@ Tests:
 11. Benchmark Evaluation Engine & Metrics Verification (Slide 18)
 """
 
+import os
 import unittest
 from unittest.mock import patch
 
@@ -28,7 +29,23 @@ from main import app
 class TestHaqiBackend(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.client = TestClient(app)
+        cls._previous_admin_api_key = os.environ.get("ADMIN_API_KEY")
+        os.environ["ADMIN_API_KEY"] = "test-admin-key"
+        cls.client = TestClient(
+            app,
+            headers={
+                "X-Admin-Key": "test-admin-key",
+                "Origin": "http://testserver",
+            },
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._previous_admin_api_key is None:
+            os.environ.pop("ADMIN_API_KEY", None)
+        else:
+            os.environ["ADMIN_API_KEY"] = cls._previous_admin_api_key
+        cls.client.close()
 
     def test_01_root_and_health_endpoints(self):
         res = self.client.get("/")
@@ -78,14 +95,10 @@ class TestHaqiBackend(unittest.TestCase):
         )
         self.assertEqual(res2.status_code, 200)
         d2 = res2.json()
-        self.assertEqual(d2["decision_type"], "answered")
-        self.assertIsNotNone(d2["structured_guidance"])
-        self.assertEqual(
-            d2["structured_guidance"]["specific_service"],
-            "تجديد بطاقة الرقم القومي",
-        )
-        self.assertGreater(len(d2["citations"]), 0)
-        self.assertEqual(d2["citations"][0]["doc_code"], "CSO-NID-2025-V3")
+        self.assertEqual(d2["decision_type"], "safe_abstention")
+        self.assertIsNone(d2["structured_guidance"])
+        self.assertFalse(d2["evidence_validation"]["is_sufficient"])
+        self.assertEqual(d2["citations"], [])
 
     def test_04_direct_procedural_query_first_time_nid(self):
         res = self.client.post(
@@ -97,12 +110,9 @@ class TestHaqiBackend(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 200)
         data = res.json()
-        self.assertEqual(data["decision_type"], "answered")
-        self.assertIn("شهادة ميلاد مميكنة", data["answer"])
-        self.assertTrue(data["evidence_validation"]["is_sufficient"])
-        self.assertEqual(
-            data["evidence_validation"]["decision_path"], "path_1_verified_context"
-        )
+        self.assertEqual(data["decision_type"], "safe_abstention")
+        self.assertFalse(data["evidence_validation"]["is_sufficient"])
+        self.assertEqual(data["citations"], [])
 
     def test_05_safe_abstention_on_legal_opinion_slide_19(self):
         res = self.client.post(
@@ -271,8 +281,8 @@ class TestHaqiBackend(unittest.TestCase):
                 chat = self.client.post("/api/v1/chat", json={"question": question})
                 self.assertEqual(chat.status_code, 200)
                 result = chat.json()
-                self.assertEqual(result["decision_type"], "answered", result["answer"])
-                self.assertEqual(result["citations"][0]["doc_code"], doc_code)
+                self.assertEqual(result["decision_type"], "safe_abstention", result["answer"])
+                self.assertEqual(result["citations"], [])
 
         check = self.client.post(
             "/api/v1/services/insurance-number-registration/check-eligibility",
@@ -283,10 +293,10 @@ class TestHaqiBackend(unittest.TestCase):
 
     def test_live_chat_regressions(self):
         cases = [
-            ("القيد العائلي بيتطلب منين؟", "answered", "family_record"),
+            ("القيد العائلي بيتطلب منين؟", "safe_abstention", "family_record"),
             ("احسبلي معاشي الشخصي بالجنيه من غير أي بيانات", "safe_abstention", "unknown"),
             ("إزاي أطلع شهادة ميلاد وأجدد الباسبور في نفس اليوم؟", "clarification_needed", "unknown"),
-            ("رسوم الاستعلام عن الرقم التأميني كام بالظبط؟", "answered", "insurance_number_lookup"),
+            ("رسوم الاستعلام عن الرقم التأميني كام بالظبط؟", "safe_abstention", "insurance_number_lookup"),
         ]
         for question, decision, intent in cases:
             with self.subTest(question=question):
@@ -296,7 +306,7 @@ class TestHaqiBackend(unittest.TestCase):
                 self.assertEqual(data["decision_type"], decision, data["answer"])
                 self.assertEqual(data["nlp_analysis"]["extracted_intent"], intent)
                 if intent == "insurance_number_lookup":
-                    self.assertIn("غير مذكورة في المصدر", data["answer"])
+                    self.assertEqual(data["citations"], [])
 
     def test_09_metadata_registry_and_session_deletion(self):
         docs_res = self.client.get("/api/v1/documents")
@@ -309,13 +319,13 @@ class TestHaqiBackend(unittest.TestCase):
         self.assertEqual(del_res.status_code, 200)
         self.assertEqual(del_res.json()["status"], "deleted")
 
-    def test_10_benchmark_evaluation_pipeline_slide_18(self):
+    def test_10_benchmark_reports_no_recall_without_verified_sources(self):
         eval_res = self.client.post("/api/v1/evaluation/run")
         self.assertEqual(eval_res.status_code, 200)
         summary = eval_res.json()
         self.assertEqual(summary["total_cases"], 12)
-        self.assertGreaterEqual(summary["recall_at_k"], 0.90)
-        self.assertGreaterEqual(summary["mrr"], 0.90)
+        self.assertEqual(summary["recall_at_k"], 0.0)
+        self.assertEqual(summary["mrr"], 0.0)
         self.assertGreaterEqual(summary["faithfulness"], 0.95)
         self.assertGreaterEqual(summary["abstention_quality"], 0.95)
         self.assertEqual(summary["unsupported_claim_rate"], 0.0)

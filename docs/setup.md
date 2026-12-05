@@ -1,8 +1,10 @@
 # Local setup
 
 Install Python 3.11+, uv, Node 24, npm, Docker Desktop, and Git. Copy
-`.env.example` to `.env`. For the local stack, run `docker compose up --build`
-from the repository root. The API health endpoint is
+`.env.example` to `.env` and replace the local database password placeholder.
+For the local stack, run `docker compose up --build` from the repository root.
+Compose waits for PostgreSQL, runs `alembic upgrade head`, then starts the API.
+The API health endpoint is
 `http://localhost:8000/api/v1/health`, the frontend is
 `http://localhost:5173`, and MLflow is `http://localhost:5000`.
 
@@ -11,22 +13,36 @@ from the repository root. The API health endpoint is
 From the repository root:
 
 ```bash
-cd backend
-uv sync --extra dev
-uv run uvicorn main:app --reload --port 8000
+uv sync --project backend --extra dev
+uv run --project backend alembic -c backend/alembic.ini upgrade head
+uv run --project backend uvicorn main:app --app-dir backend --reload --port 8000
 ```
 
 This starts `backend/main.py`, which serves the active `/api/v1/chat` RAG flow.
-The separate `app.main:app` entry point is the modular foundation API; its
-routes provide a separate API surface and omit the documents, eligibility,
-feedback, and session endpoints used by the frontend.
+The separate `app.main:app` entry point is a smaller modular API surface. Both
+entry points use the same synchronous SQLAlchemy engine, Alembic schema, and
+cookie-backed anonymous identity dependencies.
 
-LLM generation is disabled by default. To enable OpenAI for a local backend
-process, set `HAQI_LLM_PROVIDER=openai` and provide `OPENAI_API_KEY` through
-the process environment. `HAQI_LLM_MODEL` is optional and defaults to
-`gpt-4o-mini`. Provider or validation failures preserve the deterministic
-legacy answer. The current Docker Compose backend does not pass the LLM
-environment variables to its container.
+The default `.env.example` uses PostgreSQL with pgvector. Production must use a
+PostgreSQL URL, set `ENVIRONMENT=production`, set
+`ANONYMOUS_COOKIE_SECURE=true`, and configure `CORS_ORIGINS` with the exact
+HTTPS frontend origins. Startup rejects SQLite and insecure production
+identity cookies. SQLite is supported only when explicitly selected for
+development or tests; never point tests at `backend/haqi_local.db`.
+
+Alembic is the only supported schema migration mechanism. Run
+`uv run alembic upgrade head` before starting a local API against a fresh or
+existing database. The initial migration preserves the existing application
+tables and rows when adopting an unversioned schema. It does not import or
+verify official source data.
+
+LLM generation is disabled by default. To enable OpenAI, explicitly set
+`HAQI_LLM_PROVIDER=openai`, choose `HAQI_LLM_MODEL`, and provide
+`OPENAI_API_KEY` through the process environment or deployment secret store.
+No model is selected by default. Configure `HAQI_LLM_TIMEOUT_SECONDS` and
+`HAQI_LLM_MAX_OUTPUT_TOKENS` as needed. Provider failures or rejected
+citations preserve the deterministic answer. Compose forwards these
+environment variables; do not commit credentials.
 
 For frontend development, start the API above and run `cd frontend`, `npm ci`,
 and `npm run dev` in a second terminal. Vite proxies `/api/v1` to

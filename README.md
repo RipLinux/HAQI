@@ -18,7 +18,7 @@
 [![Retrieval](https://img.shields.io/badge/RAG-Hybrid_Retrieval-DAAB53?style=for-the-badge)](#system-architecture)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](LICENSE)
 
-[🌐 Live Prototype](https://id-preview--793892ff-e93e-447c-8617-5e5961150442.lovable.app) · [🏗️ Architecture](#system-architecture) · [🧰 Tech Stack](#technology-stack) · [🚀 Setup](#getting-started)
+[📘 Team Handbook (دليل الفريق)](docs/team-handbook/README.md) · [🌐 Live Prototype](https://id-preview--793892ff-e93e-447c-8617-5e5961150442.lovable.app) · [🏗️ Architecture](#system-architecture) · [🧰 Tech Stack](#technology-stack) · [🚀 Setup](#getting-started)
 
 </div>
 
@@ -46,14 +46,15 @@ The system is designed around three principles:
 <a id="project-status"></a>
 ## 🚦 Project Status | حالة المشروع
 
-> **Current stage: A local RAG-backed API and a separate frontend prototype. The service is not presented as production-ready.**
+> **Current stage: Local single-machine MVP (FastAPI + PostgreSQL/pgvector + React/Vite RTL UI + local Ollama `qwen3.5:2b-q4_K_M`). Not production-ready.**
 
 | Component | Current status | Notes |
 |---|---|---|
-| Arabic RTL frontend | 🟢 Prototype available | A live interface prototype is available for review. |
-| Chat responses | 🟡 Different by entry point | The Lovable prototype uses illustrative responses. The repository's `/api/v1/chat` endpoint runs the RAG-backed service in `backend/main.py`. |
-| Backend API | 🟢 Active local service | `backend/main.py` serves chat, sessions, service lookup, validation, and evaluation routes. It uses configured local HAQI data, not live government systems. |
-| Knowledge base & RAG | 🟡 Local implementation | The active flow analyzes the query, retrieves and validates evidence, returns deterministic guidance, and optionally uses a configured LLM. |
+| Arabic RTL frontend (`frontend/`) | 🟢 Active local React + TypeScript + Vite app | Connects to local FastAPI `/api/v1` via Vite proxy (`http://localhost:5173`). Includes citizen chat (`/assistant`) and admin review & LLM monitoring panel (`/review`). |
+| Backend API (`backend/main.py`) | 🟢 Active local FastAPI service | Serves chat, anonymous HttpOnly cookie sessions, official authority/document registry, secure HTTPS ingestion, review audit events, and admin LLM diagnostics. |
+| Knowledge base & RAG | 🟢 Verified-only PostgreSQL + pgvector + Official Web Search | Supports `RETRIEVAL_MODE=bm25` and `RETRIEVAL_MODE=hybrid` (BM25 + `intfloat/multilingual-e5-small` via RRF), modular `OfficialGovernmentSearchService` (restricted strictly to active registered `.gov.eg` authorities via sitemaps or optional search API), strict per-sentence `[E#]` citation validation, claim-slot evidence-only missing-fact detection, and safe abstention. |
+| Local LLM (`LLM_MODE=local`) | 🟢 Tested with `qwen3.5:2b-q4_K_M` | Runs locally via Ollama (`http://127.0.0.1:11434`) using native `/api/chat` with bounded `LLM_CONTEXT_LENGTH=4096` and `think: false`. Zero API key required; zero external fallback. |
+| Production readiness | 🔴 Not ready | Individual admin authentication, final human/institutional source verification, broader official government source coverage, and stronger small-model citation consistency remain open. |
 
 <div dir="rtl" align="right">
 
@@ -106,13 +107,13 @@ flowchart TD
     end
 
     subgraph Retrieval[Hybrid Retrieval]
-        Rewrite --> Dense[Dense vector search: Qdrant]
+        Rewrite --> Dense[Dense vector search: PostgreSQL + pgvector]
         Rewrite --> Sparse[Lexical search: BM25]
-        Rewrite --> Filter[Metadata pre-filtering]
+        Rewrite --> Filter[Verified-only metadata filtering]
         Dense --> Fusion[Result fusion: RRF]
         Sparse --> Fusion
         Filter --> Fusion
-        Fusion --> Rerank[Cross-encoder reranking]
+        Fusion --> Rerank[Intent & relevance reranking]
     end
 
     subgraph Validation[Evidence Validation and Safety Gate]
@@ -211,7 +212,7 @@ haqi-civictech-ai/
 | `publication_date` | Official publication date. |
 | `last_updated_date` | Date of the latest published update, when available. |
 | `service_category` | Service category, such as `civil_status`. |
-| `last_verification_date` | Date the project team last checked the source. |
+| `last_verification_date` | Deprecated legacy field; use the recorded human-review action timestamp (`reviewed_at`). |
 | `document_version` | Document version used for change tracking. |
 
 <a id="getting-started"></a>
@@ -249,63 +250,113 @@ Copy-Item .env.example .env
 
 **Never commit `.env` or real API keys, passwords, database credentials, or tokens.**
 
-### 3. Start the development stack
+### 3. Start Docker infrastructure (PostgreSQL + pgvector & MLflow)
 
-Run this from the repository root:
+From the repository root (see [`compose.yaml`](compose.yaml)):
 
 ```bash
-docker compose up --build
+docker compose up -d postgres mlflow
 ```
 
-### 4. Set up the backend
+### 4. Configure Local LLM (Ollama — `qwen3.5:2b-q4_K_M`)
+
+HAQI's tested local LLM configuration uses Ollama natively on the same machine with **`qwen3.5:2b-q4_K_M`**:
 
 ```bash
+# Install Ollama from https://ollama.com/download, then pull the tested 2B model:
+ollama pull qwen3.5:2b-q4_K_M
+ollama list
+```
+
+Configure local mode via environment variables (or untracked `.env`, matching [`.env.example`](.env.example)):
+
+```dotenv
+LLM_MODE=local
+LLM_BASE_URL=http://127.0.0.1:11434/v1
+LLM_MODEL=qwen3.5:2b-q4_K_M
+LLM_API_KEY=
+LLM_TIMEOUT=60
+LLM_MAX_TOKENS=512
+LLM_CONTEXT_LENGTH=4096
+# Optional Hybrid BM25 + E5 retrieval (defaults to bm25):
+RETRIEVAL_MODE=hybrid
+EMBEDDING_MODEL_ID=intfloat/multilingual-e5-small
+```
+
+- **No API key** is required in `LLM_MODE=local` (leave `LLM_API_KEY` empty).
+- **No external fallback**: local mode never sends citizen questions or evidence to external APIs; provider failures or rejected citations preserve grounded deterministic fallback or safe abstention.
+- `OllamaLocalProvider` uses Ollama's native `/api/chat` with explicit `options.num_ctx` (`4096`) and `think: false` to prevent unbounded context allocation and hidden reasoning sprawl.
+
+### 5. Set up and start the backend
+
+```bash
+# Create and activate a Python 3.11+ virtual environment, then install dependencies:
+pip install -r backend/requirements.txt
+
+# Apply canonical Alembic migrations (head: 9e2f4a7c8b10):
 cd backend
-python -m venv .venv
+alembic -c alembic.ini upgrade head
+
+# Start FastAPI (set ADMIN_API_KEY in memory to enable /review admin routes):
+uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-Activate the environment:
+Verify backend health and readiness:
+- Readiness (DB + schema head): `http://127.0.0.1:8000/api/v1/ready`
+- Health: `http://127.0.0.1:8000/api/v1/health`
+- Interactive OpenAPI docs: `http://127.0.0.1:8000/docs`
 
-```bash
-# macOS / Linux
-source .venv/bin/activate
-
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-```
-
-Install dependencies and start the API:
-
-```bash
-uv sync --extra dev
-uv run uvicorn main:app --reload --port 8000
-```
-
-When the API is running, open the interactive documentation at:
-
-[http://localhost:8000/docs](http://localhost:8000/docs)
-
-This starts the RAG-backed API entry point in `backend/main.py`. The separate `app.main:app` foundation entry point still returns `501 Not Implemented` for chat.
-
-The process health endpoint is [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health). It reports API and local data-store health, not whether a live government source is available.
-
-LLM generation is disabled by default. For a local backend process, set `HAQI_LLM_PROVIDER=openai` and provide `OPENAI_API_KEY` through the process environment to enable it. `HAQI_LLM_MODEL` is optional and defaults to `gpt-4o-mini`. If generation fails or its response fails validation, the service keeps its deterministic answer. Docker Compose currently does not pass these LLM variables to the backend container.
-
-### 5. Set up the frontend
+### 6. Set up and start the frontend
 
 Open a second terminal from the repository root:
 
 ```bash
 cd frontend
 npm install
-npm run dev
+npm run dev -- --host localhost --port 5173
 ```
 
-Use the local URL printed by the frontend development server.
+Open the local website at `http://localhost:5173`:
+- **Citizen Assistant**: `http://localhost:5173/assistant`
+- **Admin Source Review & LLM Monitoring Panel**: `http://localhost:5173/review` (protected by `ADMIN_API_KEY` via `X-Admin-Key`; displays active LLM mode, provider, model, privacy note, and live `POST /api/v1/admin/llm/test-connection` diagnostics without exposing secrets).
 
-The local backend's `/api/v1/chat` route is active. The linked Lovable prototype remains simulated and separate from that API.
+### 7. Data Provenance & Source Verification
 
-See [`docs/setup.md`](docs/setup.md), [`docs/architecture.md`](docs/architecture.md), and [`docs/data-contracts.md`](docs/data-contracts.md) for setup, the active backend flow, and shared contracts.
+HAQI enforces verified-only retrieval:
+- Authorities and official domains are registered in `government_authorities` (strict HTTPS, DNS public-unicast IP check, label-boundary hostname validation rejecting deceptive domains such as `moss.gov.eg.attacker.example`).
+- Ingested documents record immutable snapshots and dual SHA-256 fingerprints (`raw_response_sha256` and normalized `extracted_content_sha256`).
+- Only chunks whose latest append-only `source_review_events` record matches the current metadata and extracted-content fingerprints with `verification_status="verified"` are eligible for RAG retrieval.
+- **Provisional AI review caveat**: Local MVP acceptance databases use explicitly labeled provisional AI-assisted reviews (`ai-provisional-review-antigravity`) for testing only. Provisional AI approval is **not** final human or institutional verification and must be reviewed and replaced by authorized human reviewers before any production deployment.
+
+### 8. Testing & Verification Commands
+
+```bash
+# Backend regression suite (pytest)
+pytest backend/tests -q
+
+# Backend lint check (Ruff)
+ruff check backend
+
+# Frontend TypeScript + production build
+cd frontend && npm run build
+```
+
+Measured single-machine Qwen 2B (`qwen3.5:2b-q4_K_M`, Windows 11, RTX 3050 Laptop 4 GB VRAM, 16 GB RAM) runtime profile:
+- **GPU fit**: `100% GPU`, `1.6 GB` resident, peak `2,273–2,405 MiB` VRAM at `num_ctx=4096`.
+- **Direct Ollama warm throughput**: `61.17 tokens/sec`, `1.283 s` TTFT (`6.528 s` cold load).
+- **Backend RAG latency**: `5.05–6.47 s` (BM25) / `2.57–3.60 s` (Hybrid BM25 + `multilingual-e5-small`).
+- **Website chat UI latency** (Chrome, Hybrid + Qwen 2B): `3.57–5.65 s` warm (`14.79 s` first cold-load turn), `0.53 s` safe abstention.
+
+### 9. Known Limitations & Remaining Production Blockers
+
+- **Not production-ready**: `ADMIN_API_KEY` is a shared secret with free-text `reviewer_id`; individual authenticated administrator accounts (OIDC/SSO or signed per-admin tokens) are required before production.
+- **Human verification pending**: Local acceptance sources carry provisional AI-assisted approval only, not final human or institutional verification.
+- **Official source coverage**: **7 of 12** audited official sources are currently recovered and provisionally verified across **4 registered Egyptian government authorities** (`moss.gov.eg`, `moi.gov.eg`, `khadamatmisr.gov.eg`, `nosi.gov.eg`). The remaining 5 audited records are truthfully classified without fabrication (`DUPLICATE_SOURCE`, `LOGIN_REQUIRED` Keycloak wall, directory/empty `CONTENT_EXTRACTION_FAILED`, and server-side TLS `OFFICIAL_SOURCE_BUT_FETCH_FAILED`). Not all Egyptian government services are covered.
+- **Official Government Web Search (`OFFICIAL_WEB_SEARCH_ENABLED`)**: Restricted strictly to active registered authorities and approved domains via `OfficialGovernmentSearchService`. Default `sitemap` mode sends zero queries to external search providers; optional `api` mode sends only minimal PII-stripped service terms + `site:<gov.eg>` and remains disabled until valid credentials are configured. Search snippets are never treated as evidence — every candidate URL is fetched through HAQI's SSRF-protected, HTTPS-only fetcher.
+- **Strict Evidence-Only & Missing-Fact Behavior**: `EvidenceCoverageAnalyzer` separates requested facts (fees, duration, documents, eligibility, income limit, benefit amount, steps, payment method, locations) into four explicit states (`explicitly_stated`, `explicitly_not_applicable`, `not_mentioned_in_source`, `no_official_evidence`), rejects unsupported "free/zero-fee" claims, and transparently notifies citizens when a requested fee, duration, or income limit is not specified in the reviewed official source.
+- **2B small-model citation reliability**: `qwen3.5:2b-q4_K_M` is fast and fits 4 GB VRAM cleanly (`4/5` MOSS, `1/2` MOI Passport, and recovered NOSI direct LLM passes in live testing; rejected generations safely fall back to verified deterministic output rather than hallucinating).
+
+See the complete Arabic-first **[HAQI Team Handbook (`docs/team-handbook/README.md`)](docs/team-handbook/README.md)**, the **[Azure Migration & Cost Assessment (`docs/AZURE_MIGRATION_ASSESSMENT.md`)](docs/AZURE_MIGRATION_ASSESSMENT.md)**, as well as [`docs/setup.md`](docs/setup.md), [`docs/architecture.md`](docs/architecture.md), [`docs/data-contracts.md`](docs/data-contracts.md), and [`docs/DEVICE_B_ACCEPTANCE_REPORT.md`](docs/DEVICE_B_ACCEPTANCE_REPORT.md).
 
 ## 📊 Evaluation Methodology | منهجية التقييم
 

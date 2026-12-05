@@ -19,7 +19,7 @@ def _validate_texts(texts: Sequence[str]) -> None:
 class FakeEmbeddingProvider:
     """Deterministic, offline provider for unit tests and local plumbing."""
 
-    def __init__(self, dimension: int = 32, model_id: str = "fake-hash-v1") -> None:
+    def __init__(self, dimension: int, model_id: str = "fake-hash-v1") -> None:
         if dimension < 1:
             raise ValueError("Embedding dimension must be positive")
         self.dimension = dimension
@@ -62,17 +62,38 @@ class SentenceTransformerProvider:
                     "Install the optional sentence-transformers dependency to use this provider"
                 ) from exc
             self._model = sentence_transformers.SentenceTransformer(
-                self.model_id, device=self.device
+                self.model_id,
+                device=self.device,
+                model_kwargs={"local_files_only": True},
             )
         return self._model
 
+    def _is_e5_model(self) -> bool:
+        return "e5" in self.model_id.lower()
+
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         _validate_texts(texts)
-        vectors = self._get_model().encode(list(texts), convert_to_numpy=False)
+        inputs = (
+            [f"passage: {text}" for text in texts]
+            if self._is_e5_model()
+            else list(texts)
+        )
+        vectors = self._get_model().encode(
+            inputs,
+            convert_to_numpy=False,
+            normalize_embeddings=True,
+        )
         return [[float(value) for value in vector] for vector in vectors]
 
     def embed_query(self, text: str) -> list[float]:
-        return self.embed_documents([text])[0]
+        _validate_texts([text])
+        query_input = f"query: {text}" if self._is_e5_model() else text
+        vectors = self._get_model().encode(
+            [query_input],
+            convert_to_numpy=False,
+            normalize_embeddings=True,
+        )
+        return [float(value) for value in vectors[0]]
 
     def get_embedding_dimension(self) -> int:
         return int(self._get_model().get_sentence_embedding_dimension())

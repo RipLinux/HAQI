@@ -1,0 +1,106 @@
+{
+  "discovery_status": "candidate_only_not_human_approved",
+  "authorities": [
+    {
+      "authority_id": "moss",
+      "name": "Ministry of Social Solidarity",
+      "official_domains": ["moss.gov.eg"],
+      "official_portal_url": "https://www.moss.gov.eg/",
+      "category": "social_protection",
+      "verification_evidence_urls": [
+        "https://www.moss.gov.eg/%D8%A7%D9%84%D8%AE%D8%AF%D9%85%D8%A7%D8%AA/%D8%A7%D9%84%D8%AD%D9%85%D8%A7%D9%8A%D8%A9-%D8%A7%D9%84%D8%A7%D8%AC%D8%AA%D9%85%D8%A7%D8%B9%D9%8A%D8%A9/%D8%A7%D9%84%D8%A5%D8%AF%D8%A7%D8%B1%D8%A9-%D8%A7%D9%84%D8%B9%D8%A7%D9%85%D8%A9-%D9%84%D9%84%D8%AF%D8%B9%D9%85-%D8%A7%D9%84%D9%86%D9%82%D8%AF%D9%8A-%D8%A3%D9%88%D9%84%D8%A7-%D8%A8%D8%B1%D9%86%D8%A7%D9%85%D8%AC-%D8%A7%D9%84%D8%AF%D8%B9%D9%85-%D8%A7%D9%84%D9%86%D9%82%D8%AF%D9%8A-%D8%A7%D9%84%D9%85%D8%B4%D8%B1%D9%88%D8%B7-%D8%AA%D9%83%D8%A7%D9%81%D9%84-%D9%88%D9%83%D8%B1%D8%A7%D9%85%D8%A9/"
+      ],
+      "status": "inactive",
+      "candidate_sources": [
+        {
+          "canonical_url": "https://www.moss.gov.eg/%D8%A7%D9%84%D8%AE%D8%AF%D9%85%D8%A7%D8%AA/%D8%A7%D9%84%D8%AD%D9%85%D8%A7%D9%8A%D8%A9-%D8%A7%D9%84%D8%A7%D8%AC%D8%AA%D9%85%D8%A7%D8%B9%D9%8A%D8%A9/%D8%A7%D9%84%D8%A5%D8%AF%D8%A7%D8%B1%D8%A9-%D8%A7%D9%84%D8%B9%D8%A7%D9%85%D8%A9-%D9%84%D9%84%D8%AF%D8%B9%D9%85-%D8%A7%D9%84%D9%86%D9%82%D8%AF%D9%8A-%D8%A3%D9%88%D9%84%D8%A7-%D8%A8%D8%B1%D9%86%D8%A7%D9%85%D8%AC-%D8%A7%D9%84%D8%AF%D8%B9%D9%85-%D8%A7%D9%84%D9%86%D9%82%D8%AF%D9%8A-%D8%A7%D9%84%D9%85%D8%B4%D8%B1%D9%88%D8%B7-%D8%AA%D9%83%D8%A7%D9%81%D9%84-%D9%88%D9%83%D8%B1%D8%A7%D9%85%D8%A9/",
+          "title": "برنامج الدعم النقدي المشروط تكافل وكرامة",
+          "document_type": "html",
+          "purpose": "Candidate information on program eligibility and requested documents.",
+          "discovered_at": "2026-12-05",
+          "publication_date": null,
+          "last_updated": null,
+          "version": "unreported",
+          "content_sha256": null,
+          "review_history": [],
+          "verification_status": "pending_review"
+        }
+      ]
+    },
+    {
+      "authority_id": "moj",
+      "name": "Ministry of Justice",
+      "official_domains": ["moj.gov.eg"],
+      "official_portal_url": "https://moj.gov.eg/",
+      "category": "justice_and_civil_services",
+      "verification_evidence_urls": ["https://moj.gov.eg/"],
+      "status": "inactive",
+      "candidate_sources": [
+        {
+          "canonical_url": "https://moj.gov.eg/",
+          "title": "بوابة وزارة العدل المصرية",
+          "document_type": "html",
+          "purpose": "Candidate portal listing citizen-facing justice and documentation services.",
+          "discovered_at": "2026-12-05",
+          "publication_date": null,
+          "last_updated": null,
+          "version": "unreported",
+          "content_sha256": null,
+          "review_history": [],
+          "verification_status": "pending_review"
+        }
+      ]
+    },
+    {
+      "authority_id": "labour",
+      "name": "Ministry of Labour",
+      "official_domains": ["labour.gov.eg"],
+      "official_portal_url": "https://www.labour.gov.eg/",
+      "category": "employment_and_labour",
+      "verification_evidence_urls": [
+        "https://www.labour.gov.eg/ar/%D8%A7%D9%84%D8%AE%D8%AF%D9%85%D8%A7%D8%AA/"
+      ],
+      "status": "inactive",
+      "candidate_sources": [
+        {
+          "canonical_url": "https://www.labour.gov.eg/ar/%D8%A7%D9%84%D8%AE%D8%AF%D9%85%D8%A7%D8%AA/",
+          "title": "الخدمات",
+          "document_type": "html",
+          "purpose": "Candidate index of employment, labour-care, training, and worker services.",
+          "discovered_at": "2026-12-05",
+          "publication_date": null,
+          "last_updated": null,
+          "version": "unreported",
+          "content_sha256": null,
+          "review_history": [],
+          "verification_status": "pending_review"
+        }
+      ]
+    },
+    {
+      "authority_id": "moi-civil-status",
+      "name": "Ministry of Interior - Civil Status Sector",
+      "official_domains": ["moi.gov.eg"],
+      "official_portal_url": "https://moi.gov.eg/",
+      "category": "civil_status",
+      "verification_evidence_urls": ["https://cso.moi.gov.eg/NetServices?ServiceId=9"],
+      "status": "inactive",
+      "candidate_sources": [
+        {
+          "canonical_url": "https://cso.moi.gov.eg/NetServices?ServiceId=9",
+          "title": "MOI",
+          "document_type": "html",
+          "purpose": "Potential Civil Status online service; the SPA returned no service-specific text during discovery.",
+          "discovered_at": "2026-12-05",
+          "publication_date": null,
+          "last_updated": null,
+          "version": "unreported",
+          "content_sha256": null,
+          "review_history": [],
+          "verification_status": "pending_review",
+          "manual_review_required": true
+        }
+      ]
+    }
+  ]
+}

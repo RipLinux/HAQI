@@ -1,6 +1,7 @@
 
 """Build a deterministic, source-aware context from retrieved chunks."""
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -45,19 +46,28 @@ class ContextBuilder:
             if len(selected) >= self.max_chunks:
                 break
 
-        context_parts: list[str] = []
+        context_parts: list[dict[str, str | None]] = []
 
         for index, chunk in enumerate(selected, start=1):
-            source = chunk.source_url or "Not provided"
-
+            metadata = chunk.metadata
             context_parts.append(
-                f"[E{index}]\n"
-                f"chunk_id: {chunk.chunk_id}\n"
-                f"source_url: {source}\n"
-                f"content:\n{chunk.text.strip()}"
+                {
+                    "evidence_id": f"[E{index}]",
+                    "chunk_id": metadata.get("legacy_chunk_id", str(chunk.chunk_id)),
+                    "document_id": metadata.get(
+                        "legacy_document_id", str(chunk.document_id)
+                    ),
+                    "document_title": metadata.get("doc_title"),
+                    "source_url": chunk.source_url,
+                    "page_number": metadata.get("page_number"),
+                    "verification_status": metadata.get("verification_status"),
+                    "passage": chunk.text.strip() if chunk.text else None,
+                }
             )
 
         return ContextBuildResult(
-            context_text="\n\n".join(context_parts),
+            context_text=(
+                json.dumps(context_parts, ensure_ascii=False) if context_parts else ""
+            ),
             chunks=tuple(selected),
         )
