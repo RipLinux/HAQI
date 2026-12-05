@@ -1,8 +1,10 @@
 """Source verification states and metadata binding for human review records."""
 
+from collections.abc import Sequence
 from enum import Enum
 from hashlib import sha256
 import json
+import re
 from typing import Any
 
 
@@ -11,6 +13,31 @@ class SourceVerificationStatus(str, Enum):
     VERIFIED = "verified"
     REJECTED = "rejected"
     OUTDATED = "outdated"
+
+
+def normalize_extracted_content(pages: Sequence[tuple[int | None, str]]) -> str:
+    """Conservatively normalize extracted page texts without altering semantic content.
+
+    Preserves Arabic characters, numerals, fees, dates, punctuation, and reading order;
+    normalizes only line endings, NBSP, and redundant horizontal whitespace/blank lines.
+    """
+    normalized_pages: list[str] = []
+    for page_number, text in pages:
+        unified = (text or "").replace("\r\n", "\n").replace("\r", "\n").replace("\u00a0", " ")
+        lines = [
+            re.sub(r"[ \t]+", " ", line).strip()
+            for line in unified.split("\n")
+        ]
+        page_body = "\n".join(line for line in lines if line)
+        page_label = "" if page_number is None else str(page_number)
+        normalized_pages.append(f"{page_label}\0{page_body}")
+    return "\x1e".join(normalized_pages)
+
+
+def extracted_content_fingerprint(pages: Sequence[tuple[int | None, str]]) -> str:
+    """Deterministic SHA-256 over conservatively normalized extracted document text."""
+    canonical = normalize_extracted_content(pages)
+    return sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def authority_metadata_fingerprint(authority: dict[str, Any]) -> str:

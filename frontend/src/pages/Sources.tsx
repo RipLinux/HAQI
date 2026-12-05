@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import { disclaimer } from "../data/services";
@@ -63,9 +64,14 @@ export default function Sources() {
                     </p>
                   )}
                   <p>آخر تحديث {document.last_updated || "غير مسجل"} · الإصدار {document.version}</p>
-                  {/^https?:\/\//i.test(document.original_url) && (
-                    <a className="outline-btn" href={document.original_url} target="_blank" rel="noreferrer">فتح المصدر</a>
-                  )}
+                  <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
+                    {/^https?:\/\//i.test(document.original_url) && (
+                      <a className="outline-btn" href={document.original_url} target="_blank" rel="noreferrer">فتح المصدر الرسمي</a>
+                    )}
+                    <Link className="outline-btn" to={`/review/${encodeURIComponent(document.doc_code)}`}>
+                      مراجعة واعتماد المصدر
+                    </Link>
+                  </div>
                 </li>
               ))}
             </ul>

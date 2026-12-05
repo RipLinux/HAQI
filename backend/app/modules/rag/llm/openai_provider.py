@@ -112,9 +112,37 @@ class OpenAIProvider:
 
 
 def create_llm_provider() -> LLMProvider | None:
-    """Create only the provider explicitly enabled by canonical settings."""
+    """Create only the provider explicitly enabled by canonical settings.
+
+    Never falls back from local mode to an external API provider.
+    """
+    from app.modules.rag.llm.openai_compatible import (
+        OllamaLocalProvider,
+        OpenAICompatibleAPIProvider,
+    )
 
     settings = get_settings()
+
+    if settings.llm_mode == "local":
+        return OllamaLocalProvider(
+            base_url=settings.llm_base_url or "http://127.0.0.1:11434/v1",
+            model_id=settings.llm_model_id or "qwen3.5:2b-q4_K_M",
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_output_tokens=settings.llm_max_output_tokens,
+            context_length=settings.llm_context_length,
+        )
+
+    if settings.llm_mode == "api":
+        return OpenAICompatibleAPIProvider(
+            base_url=settings.llm_base_url or "",
+            model_id=settings.llm_model_id or "",
+            api_key=settings.llm_api_key or "",
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_output_tokens=settings.llm_max_output_tokens,
+            context_length=settings.llm_context_length,
+        )
+
+    # Legacy Phase 5 HAQI_LLM_PROVIDER compatibility when LLM_MODE=disabled
     if settings.llm_provider == "disabled":
         return None
 

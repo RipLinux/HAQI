@@ -45,11 +45,25 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
     def connect(self) -> None:
         raw_socket = socket.create_connection(
-            (self._pinned_address, 443), timeout=FETCH_TIMEOUT_SECONDS
+            (self._pinned_address, 443), timeout=self.timeout
         )
         self.sock = self._context.wrap_socket(
             raw_socket, server_hostname=self.host
         )
+
+
+def _is_public_unicast_address(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not (
+        ip.is_multicast
+        or ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
 
 
 def _resolve_public_addresses(host: str, timeout: float) -> list[str]:
@@ -80,7 +94,7 @@ def _resolve_public_addresses(host: str, timeout: float) -> list[str]:
     if not addresses:
         raise SourceFetchError(f"Registered source host has no addresses: {host}")
     for address in addresses:
-        if not ipaddress.ip_address(address).is_global:
+        if not _is_public_unicast_address(address):
             raise SourceFetchError("Source host resolves to a non-public network address")
     return addresses
 

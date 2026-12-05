@@ -15,6 +15,7 @@ from app.modules.ingestion.extractors.html_extractor import extract_html
 from app.modules.ingestion.extractors.pdf_extractor import extract_pdf
 from app.modules.retrieval.embeddings.base import EmbeddingProvider
 from app.modules.ingestion.secure_fetcher import download_registered_source
+from app.source_provenance import extracted_content_fingerprint
 
 MAX_INGESTION_FILE_BYTES = 25 * 1024 * 1024
 
@@ -27,6 +28,8 @@ class IngestionResult:
     chunks_inserted: int
     embeddings_persisted: int
     extraction_quality: dict[str, Any]
+    raw_response_sha256: str = ""
+    extracted_content_sha256: str = ""
 
 
 def _extract_pages(
@@ -135,8 +138,9 @@ def ingest_document_file(
         payload = document_file.read(MAX_INGESTION_FILE_BYTES + 1)
     if len(payload) > MAX_INGESTION_FILE_BYTES:
         raise ValueError("Document exceeds the 25 MiB ingestion limit")
-    source_content_sha256 = hashlib.sha256(payload).hexdigest()
+    raw_response_sha256 = hashlib.sha256(payload).hexdigest()
     pages, extraction_quality = _extract_pages(path, payload)
+    extracted_content_sha256 = extracted_content_fingerprint(pages)
     if fetch_metadata:
         extraction_quality.update(fetch_metadata)
     records: list[dict[str, Any]] = []
@@ -149,7 +153,7 @@ def ingest_document_file(
                 {
                     "chunk_id": _chunk_id(
                         doc_code,
-                        source_content_sha256,
+                        extracted_content_sha256,
                         page_number,
                         index,
                         chunk,
@@ -162,12 +166,14 @@ def ingest_document_file(
     chunks_inserted = database.persist_ingested_chunks(
         doc_code,
         source_url,
-        source_content_sha256,
+        extracted_content_sha256,
         records,
         document_type="pdf" if path.suffix.lower() == ".pdf" else "html",
         extraction_quality=extraction_quality,
         discovered_at=discovered_at or datetime.now(timezone.utc),
         expected_authority_fingerprint=expected_authority_fingerprint,
+        raw_response_sha256=raw_response_sha256,
+        extracted_content_sha256=extracted_content_sha256,
     )
 
     embeddings_persisted = 0
@@ -189,11 +195,13 @@ def ingest_document_file(
 
     return IngestionResult(
         doc_code=doc_code,
-        source_content_sha256=source_content_sha256,
+        source_content_sha256=extracted_content_sha256,
         chunk_ids=tuple(record["chunk_id"] for record in records),
         chunks_inserted=chunks_inserted,
         embeddings_persisted=embeddings_persisted,
         extraction_quality=extraction_quality,
+        raw_response_sha256=raw_response_sha256,
+        extracted_content_sha256=extracted_content_sha256,
     )
 
 

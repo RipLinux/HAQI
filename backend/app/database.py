@@ -47,6 +47,10 @@ class SessionOwnershipError(Exception):
     """Raised when a caller cannot access the addressed conversation."""
 
 
+class StaleSourceReviewError(ValueError):
+    """Raised when a review targets a content fingerprint that is no longer current."""
+
+
 class DatabaseManager:
     """Persistence facade using SQLAlchemy sessions for every database operation."""
 
@@ -268,6 +272,8 @@ class DatabaseManager:
                 else None
             ),
             "content_sha256": document.content_sha256,
+            "raw_response_sha256": document.raw_response_sha256,
+            "extracted_content_sha256": document.extracted_content_sha256,
             "extraction_quality": json.loads(document.extraction_quality_json or "{}"),
             "publication_date": document.publication_date,
             "last_updated": document.last_updated,
@@ -562,6 +568,66 @@ class DatabaseManager:
         )
         return self._document_dict(document, review)
 
+    def get_document_review_package(
+        self, doc_code: str, db_session: Session | None = None
+    ) -> dict[str, Any] | None:
+        with self._session_scope(db_session) as session:
+            document = session.scalar(
+                select(OfficialDocumentORM).where(
+                    OfficialDocumentORM.doc_code == doc_code
+                )
+            )
+            if document is None:
+                return None
+            reviews = list(
+                session.scalars(
+                    select(SourceReviewEventORM)
+                    .where(SourceReviewEventORM.doc_code == doc_code)
+                    .order_by(SourceReviewEventORM.id.desc())
+                )
+            )
+            latest_review = reviews[0] if reviews else None
+            doc_dict = self._document_dict(document, latest_review)
+
+            chunk_stmt = (
+                select(ServiceChunkORM)
+                .where(ServiceChunkORM.document_id == document.id)
+                .order_by(ServiceChunkORM.id.asc())
+            )
+            active_sha = document.extracted_content_sha256 or document.content_sha256
+            if active_sha is not None:
+                chunk_stmt = chunk_stmt.where(
+                    ServiceChunkORM.source_content_sha256 == active_sha
+                )
+            chunks = [
+                {
+                    "chunk_id": chunk.chunk_id,
+                    "page_number": chunk.page_number,
+                    "chunk_text": chunk.chunk_text,
+                    "source_content_sha256": chunk.source_content_sha256,
+                }
+                for chunk in session.scalars(chunk_stmt)
+            ]
+            history = [
+                {
+                    "id": rev.id,
+                    "verification_status": rev.verification_status,
+                    "reviewer_id": rev.reviewer_id,
+                    "review_evidence_url": rev.review_evidence_url,
+                    "review_notes": rev.review_notes,
+                    "reviewed_content_sha256": rev.reviewed_content_sha256,
+                    "reviewed_at": (
+                        rev.reviewed_at.isoformat() if rev.reviewed_at else None
+                    ),
+                }
+                for rev in reviews
+            ]
+            return {
+                "document": doc_dict,
+                "chunks": chunks,
+                "review_history": history,
+            }
+
     def record_source_review(
         self,
         doc_code: str,
@@ -570,6 +636,8 @@ class DatabaseManager:
         review_evidence_url: str | None,
         review_notes: str | None,
         db_session: Session | None = None,
+        *,
+        expected_content_sha256: str | None = None,
     ) -> dict[str, Any] | None:
         status = getattr(verification_status, "value", verification_status)
         allowed_statuses = {item.value for item in SourceVerificationStatus}
@@ -594,6 +662,15 @@ class DatabaseManager:
             )
             if document is None:
                 return None
+            if expected_content_sha256 is not None:
+                current_content_sha = (
+                    document.extracted_content_sha256 or document.content_sha256
+                )
+                if current_content_sha != expected_content_sha256:
+                    raise StaleSourceReviewError(
+                        "Document content fingerprint changed since it was displayed; "
+                        "reload the document before submitting a review."
+                    )
             if status == SourceVerificationStatus.VERIFIED.value and document.authority_id:
                 authority = session.get(
                     GovernmentAuthorityORM, document.authority_id
@@ -660,6 +737,8 @@ class DatabaseManager:
             "original_url": document.original_url,
             "document_type": document.document_type,
             "content_sha256": document.content_sha256,
+            "raw_response_sha256": document.raw_response_sha256,
+            "extracted_content_sha256": document.extracted_content_sha256,
             "extraction_quality": json.loads(document.extraction_quality_json or "{}"),
             "discovered_at": document.discovered_at,
             "publication_date": document.publication_date,
@@ -849,9 +928,17 @@ class DatabaseManager:
         extraction_quality: dict[str, Any] | None = None,
         discovered_at: datetime | None = None,
         expected_authority_fingerprint: str | None = None,
+        raw_response_sha256: str | None = None,
+        extracted_content_sha256: str | None = None,
     ) -> int:
         if not re.fullmatch(r"[a-f0-9]{64}", source_content_sha256):
             raise ValueError("source_content_sha256 must be a SHA-256 hex digest")
+        effective_raw_sha256 = raw_response_sha256 or source_content_sha256
+        effective_extracted_sha256 = extracted_content_sha256 or source_content_sha256
+        if not re.fullmatch(r"[a-f0-9]{64}", effective_raw_sha256):
+            raise ValueError("raw_response_sha256 must be a SHA-256 hex digest")
+        if not re.fullmatch(r"[a-f0-9]{64}", effective_extracted_sha256):
+            raise ValueError("extracted_content_sha256 must be a SHA-256 hex digest")
         if document_type not in {"pdf", "html", "unknown"}:
             raise ValueError("document_type must be pdf, html, or unknown")
         quality = extraction_quality or {}
@@ -884,11 +971,19 @@ class DatabaseManager:
                     source_url, json.loads(authority.official_domains_json)
                 )
 
+            duplicate_conditions = [
+                DocumentContentVersionORM.content_sha256 == effective_raw_sha256,
+                DocumentContentVersionORM.raw_response_sha256 == effective_raw_sha256,
+            ]
+            if chunks:
+                duplicate_conditions.append(
+                    DocumentContentVersionORM.extracted_content_sha256
+                    == effective_extracted_sha256
+                )
             other_document = session.scalar(
                 select(DocumentContentVersionORM.doc_code)
                 .where(
-                    DocumentContentVersionORM.content_sha256
-                    == source_content_sha256,
+                    or_(*duplicate_conditions),
                     DocumentContentVersionORM.doc_code != doc_code,
                 )
                 .limit(1)
@@ -907,8 +1002,7 @@ class DatabaseManager:
             snapshot = session.scalar(
                 select(DocumentContentVersionORM).where(
                     DocumentContentVersionORM.doc_code == doc_code,
-                    DocumentContentVersionORM.content_sha256
-                    == source_content_sha256,
+                    DocumentContentVersionORM.content_sha256 == effective_raw_sha256,
                 )
             )
             session.query(DocumentContentVersionORM).filter(
@@ -921,7 +1015,9 @@ class DatabaseManager:
                     version=document.version,
                     document_type=effective_document_type,
                     source_url=source_url,
-                    content_sha256=source_content_sha256,
+                    content_sha256=effective_raw_sha256,
+                    raw_response_sha256=effective_raw_sha256,
+                    extracted_content_sha256=effective_extracted_sha256,
                     discovered_at=discovered_at or datetime.now(timezone.utc),
                     extraction_quality_json=quality_json,
                     is_current=True,
@@ -929,11 +1025,18 @@ class DatabaseManager:
                 session.add(snapshot)
             else:
                 snapshot.is_current = True
+                snapshot.raw_response_sha256 = effective_raw_sha256
+                snapshot.extracted_content_sha256 = effective_extracted_sha256
                 snapshot.extraction_quality_json = quality_json
 
-            document.content_sha256 = source_content_sha256
+            document.content_sha256 = effective_extracted_sha256
+            document.raw_response_sha256 = effective_raw_sha256
+            document.extracted_content_sha256 = effective_extracted_sha256
             document.document_type = effective_document_type
             document.extraction_quality_json = quality_json
+            document.metadata_fingerprint = source_metadata_fingerprint(
+                self._document_fingerprint_data(document)
+            )
 
             inserted = 0
             service_slug = re.sub(r"[^a-z0-9-]", "-", doc_code.lower())[:100]
@@ -962,7 +1065,7 @@ class DatabaseManager:
                         existing.document_id != document.id
                         or existing.chunk_text != chunk_text
                         or existing.page_number != page_number
-                        or existing.source_content_sha256 != source_content_sha256
+                        or existing.source_content_sha256 != effective_extracted_sha256
                     ):
                         raise ValueError("Chunk ID already exists with different content")
                     continue
@@ -983,7 +1086,7 @@ class DatabaseManager:
                         processing_time="",
                         keywords_ar="",
                         page_number=page_number,
-                        source_content_sha256=source_content_sha256,
+                        source_content_sha256=effective_extracted_sha256,
                     )
                 )
                 inserted += 1

@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.database import SessionOwnershipError, db_manager
+from app.database import SessionOwnershipError, StaleSourceReviewError, db_manager
 from app.db.session import engine, get_db_session
 from app.evaluation.evaluator import evaluator
 from app.schemas import (
@@ -36,6 +36,11 @@ from app.schemas import (
 from app.source_provenance import SourceVerificationStatus
 from app.modules.ingestion.ingestor import ingest_registered_source
 from app.modules.ingestion.secure_fetcher import SourceFetchError
+from app.modules.rag.llm import (
+    LLMProviderError,
+    create_llm_provider,
+    sanitize_base_url,
+)
 from app.services.evidence_validator import evidence_validator
 from app.services.nlp_integration import nlp_service, normalize_arabic_text
 from app.services.rag_service import rag_service
@@ -397,6 +402,97 @@ def check_service_eligibility_and_documents(
 # 5. Official Documents & Metadata Registry Endpoints (Slide 13)
 # ============================================================================
 @app.get(
+    "/api/v1/admin/llm/status",
+    tags=["Admin LLM Configuration"],
+    dependencies=[Depends(require_admin)],
+)
+def get_admin_llm_status():
+    """Return sanitized LLM configuration metadata without ever exposing secrets."""
+    current = get_settings()
+    if current.llm_mode == "local":
+        provider_id = "ollama"
+        privacy_note = "Local mode: inference stays on the configured Ollama host; no automatic external fallback."
+    elif current.llm_mode == "api":
+        provider_id = "openai_compatible"
+        privacy_note = "External API mode explicitly enabled: user question and retrieved evidence chunks are sent to the configured API endpoint."
+    elif current.llm_provider != "disabled":
+        provider_id = current.llm_provider
+        privacy_note = "Legacy provider mode configured via HAQI_LLM_PROVIDER."
+    else:
+        provider_id = "disabled"
+        privacy_note = "LLM disabled: deterministic retrieval and safe-abstention mode only."
+
+    return {
+        "mode": current.llm_mode,
+        "provider_id": provider_id,
+        "model_id": current.llm_model_id,
+        "base_url": sanitize_base_url(current.llm_base_url),
+        "timeout_seconds": current.llm_timeout_seconds,
+        "max_output_tokens": current.llm_max_output_tokens,
+        "context_length": current.llm_context_length,
+        "api_key_configured": bool(current.llm_api_key and current.llm_api_key.strip()),
+        "embedding_model_id": current.embedding_model_id,
+        "privacy_note": privacy_note,
+    }
+
+
+@app.post(
+    "/api/v1/admin/llm/test-connection",
+    tags=["Admin LLM Configuration"],
+    dependencies=[Depends(require_admin)],
+)
+def test_admin_llm_connection():
+    """Test connectivity and model availability for the currently configured LLM provider."""
+    current = get_settings()
+    try:
+        provider = create_llm_provider()
+    except LLMProviderError as exc:
+        return {
+            "mode": current.llm_mode,
+            "reachable": False,
+            "model_available": None,
+            "available_models_count": 0,
+            "latency_ms": None,
+            "error_code": exc.error_code,
+            "message": str(exc),
+        }
+
+    if provider is None:
+        return {
+            "mode": current.llm_mode,
+            "reachable": False,
+            "model_available": None,
+            "available_models_count": 0,
+            "latency_ms": None,
+            "error_code": "disabled",
+            "message": "LLM generation is currently disabled (LLM_MODE=disabled).",
+        }
+
+    health_fn = getattr(provider, "health_check", None)
+    if not callable(health_fn):
+        return {
+            "mode": current.llm_mode,
+            "reachable": True,
+            "model_available": None,
+            "available_models_count": 0,
+            "latency_ms": None,
+            "error_code": None,
+            "message": f"Provider '{provider.provider_id}' is configured (no /models probe supported).",
+        }
+
+    status = health_fn(timeout_seconds=min(float(current.llm_timeout_seconds), 10.0))
+    return {
+        "mode": current.llm_mode,
+        "reachable": status.reachable,
+        "model_available": status.model_available,
+        "available_models_count": status.available_models_count,
+        "latency_ms": status.latency_ms,
+        "error_code": status.error_code,
+        "message": status.message,
+    }
+
+
+@app.get(
     "/api/v1/authorities",
     response_model=list[AuthorityMetadataSchema],
     tags=["Knowledge Base & Metadata Registry"],
@@ -470,11 +566,29 @@ def ingest_registered_official_document(doc_code: str):
     return {
         "doc_code": result.doc_code,
         "source_content_sha256": result.source_content_sha256,
+        "raw_response_sha256": result.raw_response_sha256,
+        "extracted_content_sha256": result.extracted_content_sha256,
         "chunk_ids": list(result.chunk_ids),
         "chunks_inserted": result.chunks_inserted,
         "embeddings_persisted": result.embeddings_persisted,
         "extraction_quality": result.extraction_quality,
     }
+
+
+@app.get(
+    "/api/v1/documents/{doc_code}/review-package",
+    tags=["Knowledge Base & Metadata Registry"],
+    dependencies=[Depends(require_admin)],
+)
+def get_document_review_package(
+    doc_code: str,
+    db_session: Session = Depends(get_db_session),
+):
+    """Returns full review metadata, current chunks, and review history for an admin reviewer."""
+    package = db_manager.get_document_review_package(doc_code, db_session=db_session)
+    if package is None:
+        raise HTTPException(status_code=404, detail="Source document not found")
+    return package
 
 
 @app.post(
@@ -503,16 +617,22 @@ def review_official_document(
             detail="reviewer_id and review_notes must not be blank",
         )
 
-    reviewed_document = db_manager.record_source_review(
-        doc_code=doc_code,
-        verification_status=request.verification_status.value,
-        reviewer_id=request.reviewer_id,
-        review_evidence_url=(
-            str(request.review_evidence_url) if request.review_evidence_url else None
-        ),
-        review_notes=request.review_notes,
-        db_session=db_session,
-    )
+    try:
+        reviewed_document = db_manager.record_source_review(
+            doc_code=doc_code,
+            verification_status=request.verification_status.value,
+            reviewer_id=request.reviewer_id,
+            review_evidence_url=(
+                str(request.review_evidence_url) if request.review_evidence_url else None
+            ),
+            review_notes=request.review_notes,
+            db_session=db_session,
+            expected_content_sha256=request.expected_content_sha256,
+        )
+    except StaleSourceReviewError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if reviewed_document is None:
         raise HTTPException(status_code=404, detail="Source document not found")
     return reviewed_document

@@ -30,6 +30,8 @@ class DocumentMetadataSchema(HaqiBaseModel):
     document_type: Literal["pdf", "html", "unknown"] = "unknown"
     discovered_at: str | None = None
     content_sha256: str | None = None
+    raw_response_sha256: str | None = None
+    extracted_content_sha256: str | None = None
     extraction_quality: dict[str, Any] = Field(default_factory=dict)
     publication_date: str = Field(..., description="4. تاريخ النشر (Publication Date)")
     last_updated: str = Field(..., description="5. تاريخ التحديث (Last Updated)")
@@ -92,6 +94,10 @@ class SourceReviewRequest(HaqiBaseModel):
     reviewer_id: str = Field(..., min_length=1, max_length=255)
     review_evidence_url: HttpUrl | None = None
     review_notes: str = Field(..., min_length=1)
+    expected_content_sha256: str | None = Field(
+        default=None,
+        description="Optional content fingerprint observed by the reviewer; rejects stale reviews with HTTP 409.",
+    )
 
 
 # ============================================================================

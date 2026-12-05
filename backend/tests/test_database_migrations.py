@@ -66,7 +66,7 @@ def test_fresh_sqlite_database_migrates_with_model_agnostic_vector_column(tmp_pa
     }.issubset(tables)
     assert "VECTOR" in embedding_sql.upper()
     assert "384" not in embedding_sql
-    assert revision == "8d4c2b1f6a90"
+    assert revision == "9e2f4a7c8b10"
     assert {
         row[1]
         for row in connection.execute("PRAGMA table_info(chat_messages)")
@@ -85,9 +85,15 @@ def test_fresh_sqlite_database_migrates_with_model_agnostic_vector_column(tmp_pa
             "document_type",
             "discovered_at",
             "content_sha256",
+            "raw_response_sha256",
+            "extracted_content_sha256",
             "extraction_quality_json",
         }
     )
+    assert {
+        row[1]
+        for row in connection.execute("PRAGMA table_info(document_content_versions)")
+    }.issuperset({"raw_response_sha256", "extracted_content_sha256"})
 
 
 def test_existing_schema_upgrade_preserves_documents_chunks_and_reviews(tmp_path):

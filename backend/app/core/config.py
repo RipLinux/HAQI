@@ -3,9 +3,12 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
+
+DEFAULT_LOCAL_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
+DEFAULT_LOCAL_OLLAMA_MODEL = "qwen3.5:2b-q4_K_M"
 
 
 class Settings(BaseSettings):
@@ -33,15 +36,42 @@ class Settings(BaseSettings):
     anonymous_cookie_domain: str | None = None
     embedding_model_id: str | None = None
     semantic_similarity_threshold: float | None = Field(default=None, ge=-1, le=1)
+    llm_mode: Literal["disabled", "local", "api"] = Field(
+        default="disabled",
+        validation_alias=AliasChoices("LLM_MODE", "HAQI_LLM_MODE"),
+    )
     llm_provider: str = Field(
         default="disabled", validation_alias="HAQI_LLM_PROVIDER"
     )
-    llm_model_id: str | None = Field(default=None, validation_alias="HAQI_LLM_MODEL")
+    llm_base_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("LLM_BASE_URL", "HAQI_LLM_BASE_URL"),
+    )
+    llm_model_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("LLM_MODEL", "HAQI_LLM_MODEL"),
+    )
+    llm_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("LLM_API_KEY", "OPENAI_API_KEY"),
+    )
     llm_timeout_seconds: float = Field(
-        default=30.0, gt=0, le=120, validation_alias="HAQI_LLM_TIMEOUT_SECONDS"
+        default=60.0,
+        gt=0,
+        le=300,
+        validation_alias=AliasChoices("LLM_TIMEOUT", "HAQI_LLM_TIMEOUT_SECONDS"),
     )
     llm_max_output_tokens: int = Field(
-        default=800, ge=1, le=4096, validation_alias="HAQI_LLM_MAX_OUTPUT_TOKENS"
+        default=512,
+        ge=1,
+        le=4096,
+        validation_alias=AliasChoices("LLM_MAX_TOKENS", "HAQI_LLM_MAX_OUTPUT_TOKENS"),
+    )
+    llm_context_length: int = Field(
+        default=4096,
+        ge=512,
+        le=262144,
+        validation_alias=AliasChoices("LLM_CONTEXT_LENGTH", "HAQI_LLM_CONTEXT_LENGTH"),
     )
     mlflow_tracking_uri: str = "http://localhost:5000"
 
@@ -97,7 +127,23 @@ class Settings(BaseSettings):
             and self.embedding_model_id == "fake-hash-v1"
         ):
             raise ValueError("Production cannot use the fake embedding provider")
-        if self.llm_provider != "disabled" and not (
+        if self.llm_mode == "local":
+            if not (self.llm_base_url and self.llm_base_url.strip()):
+                self.llm_base_url = DEFAULT_LOCAL_OLLAMA_BASE_URL
+            if not (self.llm_model_id and self.llm_model_id.strip()):
+                self.llm_model_id = DEFAULT_LOCAL_OLLAMA_MODEL
+            if not self.llm_base_url.strip().startswith(("http://", "https://")):
+                raise ValueError("LLM_BASE_URL must start with http:// or https://")
+        elif self.llm_mode == "api":
+            if not (self.llm_base_url and self.llm_base_url.strip()):
+                raise ValueError("LLM_BASE_URL is required when LLM_MODE=api")
+            if not self.llm_base_url.strip().startswith(("http://", "https://")):
+                raise ValueError("LLM_BASE_URL must start with http:// or https://")
+            if not (self.llm_model_id and self.llm_model_id.strip()):
+                raise ValueError("LLM_MODEL is required when LLM_MODE=api")
+            if not (self.llm_api_key and self.llm_api_key.strip()):
+                raise ValueError("LLM_API_KEY is required when LLM_MODE=api")
+        elif self.llm_provider != "disabled" and not (
             self.llm_model_id and self.llm_model_id.strip()
         ):
             raise ValueError("An explicit HAQI_LLM_MODEL is required when LLM is enabled")

@@ -331,3 +331,277 @@ def test_oversized_and_mislabeled_files_are_rejected(tmp_path):
         ingest_document_file(
             database, "SYNTH-1", mislabeled, "https://example.gov.eg/file"
         )
+
+
+def test_dynamic_html_tokens_with_identical_extracted_text_preserve_review(tmp_path):
+    database = DatabaseManager(
+        db_path=str(tmp_path / "dual-fingerprint-dynamic.db"), initialize_schema=True
+    )
+    _authority(database)
+    source_url = "https://example.gov.eg/takaful"
+    _document(database, "MOSS-DYN", source_url)
+
+    html_path = tmp_path / "page.html"
+    html_path.write_text(
+        "<html><head><meta name='csrf-token' content='token-aaa-111'></head>"
+        "<body><script>var ts = 1700000001;</script>"
+        "<main><p>القيمة التقديرية لدخل الأسرة 1800 جنية شهريا بتاريخ 2025-01-15.</p></main>"
+        "</body></html>",
+        encoding="utf-8",
+    )
+    first = ingest_document_file(database, "MOSS-DYN", html_path, source_url)
+    approved = database.record_source_review(
+        "MOSS-DYN",
+        SourceVerificationStatus.VERIFIED,
+        "reviewer-1",
+        source_url,
+        "Reviewed extracted Arabic text against official page.",
+    )
+    assert approved["verification_status"] == "verified"
+
+    # Re-fetch with different dynamic HTML token/script, identical extracted text
+    html_path.write_text(
+        "<html><head><meta name='csrf-token' content='token-bbb-999'></head>"
+        "<body><script>var ts = 1799999999;</script>"
+        "<main><p>القيمة التقديرية لدخل الأسرة 1800 جنية شهريا بتاريخ 2025-01-15.</p></main>"
+        "</body></html>",
+        encoding="utf-8",
+    )
+    second = ingest_document_file(database, "MOSS-DYN", html_path, source_url)
+
+    assert second.raw_response_sha256 != first.raw_response_sha256
+    assert second.extracted_content_sha256 == first.extracted_content_sha256
+    assert second.chunks_inserted == 0
+
+    current_doc = [d for d in database.list_documents() if d["doc_code"] == "MOSS-DYN"][0]
+    assert current_doc["verification_status"] == "verified"
+    assert current_doc["raw_response_sha256"] == second.raw_response_sha256
+    assert current_doc["extracted_content_sha256"] == first.extracted_content_sha256
+
+    with database._session_scope() as session:
+        versions = list(
+            session.scalars(
+                select(DocumentContentVersionORM)
+                .where(DocumentContentVersionORM.doc_code == "MOSS-DYN")
+                .order_by(DocumentContentVersionORM.id)
+            )
+        )
+    assert len(versions) == 2
+    assert [v.raw_response_sha256 for v in versions] == [
+        first.raw_response_sha256,
+        second.raw_response_sha256,
+    ]
+    assert {v.extracted_content_sha256 for v in versions} == {
+        first.extracted_content_sha256
+    }
+    assert [v.is_current for v in versions] == [False, True]
+
+
+@pytest.mark.parametrize(
+    ("label", "updated_paragraph"),
+    [
+        (
+            "monetary_amount",
+            "القيمة التقديرية لدخل الأسرة 2000 جنية شهريا بتاريخ 2025-01-15 مع تقديم قيد عائلي مميكن.",
+        ),
+        (
+            "date_change",
+            "القيمة التقديرية لدخل الأسرة 1800 جنية شهريا بتاريخ 2026-01-15 مع تقديم قيد عائلي مميكن.",
+        ),
+        (
+            "arabic_requirement",
+            "القيمة التقديرية لدخل الأسرة 1800 جنية شهريا بتاريخ 2025-01-15 مع تقديم شهادة دخل معتمدة.",
+        ),
+    ],
+)
+def test_semantic_content_changes_invalidate_review_and_exclude_old_chunks(
+    tmp_path, label, updated_paragraph
+):
+    database = DatabaseManager(
+        db_path=str(tmp_path / f"semantic-{label}.db"), initialize_schema=True
+    )
+    _authority(database)
+    source_url = "https://example.gov.eg/takaful"
+    _document(database, "MOSS-SEM", source_url)
+
+    html_path = tmp_path / "page.html"
+    html_path.write_text(
+        "<main><p>القيمة التقديرية لدخل الأسرة 1800 جنية شهريا بتاريخ 2025-01-15 مع تقديم قيد عائلي مميكن.</p></main>",
+        encoding="utf-8",
+    )
+    first = ingest_document_file(database, "MOSS-SEM", html_path, source_url)
+    approved = database.record_source_review(
+        "MOSS-SEM",
+        SourceVerificationStatus.VERIFIED,
+        "reviewer-1",
+        source_url,
+        "Initial verified review.",
+    )
+    assert approved["verification_status"] == "verified"
+
+    html_path.write_text(f"<main><p>{updated_paragraph}</p></main>", encoding="utf-8")
+    second = ingest_document_file(database, "MOSS-SEM", html_path, source_url)
+
+    assert second.extracted_content_sha256 != first.extracted_content_sha256
+    current_doc = [d for d in database.list_documents() if d["doc_code"] == "MOSS-SEM"][0]
+    assert current_doc["verification_status"] == "pending_review"
+    eligible = [
+        chunk
+        for chunk in database.get_all_chunks_with_docs()
+        if chunk["doc_code"] == "MOSS-SEM"
+        and HybridRetrievalService._is_verified_active_source(chunk)
+    ]
+    assert eligible == []
+
+
+def test_document_and_authority_metadata_changes_invalidate_verified_dual_fingerprint(
+    tmp_path,
+):
+    database = DatabaseManager(
+        db_path=str(tmp_path / "meta-invalidate.db"), initialize_schema=True
+    )
+    _authority(database)
+    source_url = "https://example.gov.eg/meta"
+    _document(database, "MOSS-META", source_url)
+
+    html_path = tmp_path / "page.html"
+    html_path.write_text(
+        "<main><p>شروط التقديم للخدمة الرسمية وفق الضوابط المعلنة.</p></main>",
+        encoding="utf-8",
+    )
+    ingest_document_file(database, "MOSS-META", html_path, source_url)
+    approved = database.record_source_review(
+        "MOSS-META",
+        SourceVerificationStatus.VERIFIED,
+        "reviewer-1",
+        source_url,
+        "Verified baseline.",
+    )
+    assert approved["verification_status"] == "verified"
+
+    # 1. Document metadata change (version update) invalidates review
+    database.create_document(
+        {
+            "doc_code": "MOSS-META",
+            "authority_id": "test-authority",
+            "title": "Synthetic MOSS-META",
+            "authority": "Synthetic Authority",
+            "original_url": source_url,
+            "document_type": "html",
+            "service_category": "test",
+            "version": "2.0",
+        }
+    )
+    doc_after_meta = [
+        d for d in database.list_documents() if d["doc_code"] == "MOSS-META"
+    ][0]
+    assert doc_after_meta["verification_status"] == "pending_review"
+
+    # Re-verify, then change authority metadata (add another domain) -> invalidates review
+    reapproved = database.record_source_review(
+        "MOSS-META",
+        SourceVerificationStatus.VERIFIED,
+        "reviewer-1",
+        source_url,
+        "Re-verified after version update.",
+    )
+    assert reapproved["verification_status"] == "verified"
+
+    database.register_authority(
+        {
+            "authority_id": "test-authority",
+            "name": "Synthetic Authority",
+            "official_domains": ["example.gov.eg", "alt.example.gov.eg"],
+            "official_portal_url": PORTAL,
+            "category": "test",
+            "verification_evidence_urls": [PORTAL],
+            "status": "active",
+        }
+    )
+    doc_after_auth = [
+        d for d in database.list_documents() if d["doc_code"] == "MOSS-META"
+    ][0]
+    assert doc_after_auth["verification_status"] == "pending_review"
+
+
+def test_review_package_and_stale_fingerprint_conflict(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    import main as main_module
+
+    database = DatabaseManager(
+        db_path=str(tmp_path / "review-ui.db"), initialize_schema=True
+    )
+    _authority(database)
+    source_url = "https://example.gov.eg/service-review"
+    _document(database, "REV-1", source_url)
+    html_path = tmp_path / "service.html"
+    html_path.write_text(
+        "<main><p>شروط التقديم للخدمة الرسمية النسخة الأولى.</p></main>",
+        encoding="utf-8",
+    )
+    first = ingest_document_file(database, "REV-1", html_path, source_url)
+
+    monkeypatch.setenv("ADMIN_API_KEY", "test-secret-review-key")
+    monkeypatch.setattr(main_module, "db_manager", database)
+
+    def _override_session():
+        yield None
+
+    main_module.app.dependency_overrides[main_module.get_db_session] = _override_session
+    try:
+        client = TestClient(main_module.app)
+
+        # Review package must require admin key
+        unauth = client.get("/api/v1/documents/REV-1/review-package")
+        assert unauth.status_code == 401
+
+        # Authorized review package returns document, chunks, and history
+        pkg = client.get(
+            "/api/v1/documents/REV-1/review-package",
+            headers={"X-Admin-Key": "test-secret-review-key"},
+        )
+        assert pkg.status_code == 200
+        payload = pkg.json()
+        assert payload["document"]["doc_code"] == "REV-1"
+        assert payload["document"]["verification_status"] == "pending_review"
+        assert payload["document"]["extracted_content_sha256"] == first.extracted_content_sha256
+        assert len(payload["chunks"]) == 1
+
+        # Simulate content change while reviewer had the page open
+        html_path.write_text(
+            "<main><p>شروط التقديم للخدمة الرسمية النسخة الثانية المعدلة.</p></main>",
+            encoding="utf-8",
+        )
+        second = ingest_document_file(database, "REV-1", html_path, source_url)
+        assert second.extracted_content_sha256 != first.extracted_content_sha256
+
+        # Submitting review with stale fingerprint must return HTTP 409 Conflict
+        stale_resp = client.post(
+            "/api/v1/documents/REV-1/reviews",
+            headers={"X-Admin-Key": "test-secret-review-key"},
+            json={
+                "verification_status": "verified",
+                "reviewer_id": "owner-audit-label",
+                "review_evidence_url": source_url,
+                "review_notes": "Checked first version.",
+                "expected_content_sha256": first.extracted_content_sha256,
+            },
+        )
+        assert stale_resp.status_code == 409
+
+        # Submitting with current fingerprint succeeds
+        fresh_resp = client.post(
+            "/api/v1/documents/REV-1/reviews",
+            headers={"X-Admin-Key": "test-secret-review-key"},
+            json={
+                "verification_status": "verified",
+                "reviewer_id": "owner-audit-label",
+                "review_evidence_url": source_url,
+                "review_notes": "Checked updated version against official page.",
+                "expected_content_sha256": second.extracted_content_sha256,
+            },
+        )
+        assert fresh_resp.status_code == 200
+        assert fresh_resp.json()["verification_status"] == "verified"
+    finally:
+        main_module.app.dependency_overrides.clear()

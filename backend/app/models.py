@@ -77,6 +77,8 @@ try:
         version = Column(String(50), nullable=False, default="1.0")  # 8. إصدار الوثيقة
         discovered_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
         content_sha256 = Column(String(64), nullable=True)
+        raw_response_sha256 = Column(String(64), nullable=True)
+        extracted_content_sha256 = Column(String(64), nullable=True)
         extraction_quality_json = Column(Text, nullable=False, default="{}")
         metadata_fingerprint = Column(String(64), nullable=False)
         is_official_verified = Column(Boolean, nullable=False, default=False)
@@ -124,6 +126,8 @@ try:
         document_type = Column(String(16), nullable=False)
         source_url = Column(String(1000), nullable=False)
         content_sha256 = Column(String(64), nullable=False)
+        raw_response_sha256 = Column(String(64), nullable=True)
+        extracted_content_sha256 = Column(String(64), nullable=True)
         discovered_at = Column(DateTime(timezone=True), nullable=False)
         ingested_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
         extraction_quality_json = Column(Text, nullable=False)

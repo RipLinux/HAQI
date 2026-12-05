@@ -45,13 +45,19 @@ class _Response:
         return b""
 
 
-def test_fetch_rejects_dns_results_that_resolve_to_private_addresses(monkeypatch):
+@pytest.mark.parametrize(
+    "blocked_address",
+    ["127.0.0.1", "224.0.0.1", "::ffff:127.0.0.1"],
+)
+def test_fetch_rejects_dns_results_that_resolve_to_private_addresses(
+    monkeypatch, blocked_address
+):
     database = _database(monkeypatch)
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
         lambda *args, **kwargs: [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (blocked_address, 443))
         ],
     )
 

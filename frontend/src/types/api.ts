@@ -1,4 +1,4 @@
-﻿export type ChatRequest = {
+export type ChatRequest = {
   question: string;
   session_id?: string | null;
   service_category?: string | null;
@@ -122,11 +122,30 @@ export type ServiceDetailsResponse = {
   procedures: ApiProcedure[];
 };
 
+export type ExtractionQuality = {
+  extraction_success?: boolean;
+  content_type?: string;
+  page_count?: number;
+  pages_with_text?: number;
+  empty_pages?: number;
+  character_count?: number;
+  arabic_character_count?: number;
+  replacement_character_count?: number;
+  suspected_ocr_pages?: number[];
+  reading_order_review_required?: boolean;
+  manual_review_required?: boolean;
+  quality_flags?: string[];
+  fetch_final_url?: string;
+  fetch_content_type?: string;
+  fetch_size_bytes?: number;
+};
+
 export type OfficialDocument = {
   doc_code: string;
   title: string;
   authority: string;
   original_url: string;
+  publication_date?: string;
   last_updated: string;
   verification_date: string | null;
   reviewed_at: string | null;
@@ -137,6 +156,65 @@ export type OfficialDocument = {
   reviewer_id: string | null;
   review_evidence_url: string | null;
   review_notes: string | null;
+  content_sha256?: string | null;
+  raw_response_sha256?: string | null;
+  extracted_content_sha256?: string | null;
+  reviewed_content_sha256?: string | null;
+  extraction_quality?: ExtractionQuality;
+};
+
+export type ReviewChunk = {
+  chunk_id: string;
+  page_number: number | null;
+  chunk_text: string;
+  source_content_sha256: string | null;
+};
+
+export type ReviewHistoryItem = {
+  id: number;
+  verification_status: SourceVerificationStatus;
+  reviewer_id: string | null;
+  review_evidence_url: string | null;
+  review_notes: string | null;
+  reviewed_content_sha256: string | null;
+  reviewed_at: string | null;
+};
+
+export type ReviewPackageResponse = {
+  document: OfficialDocument;
+  chunks: ReviewChunk[];
+  review_history: ReviewHistoryItem[];
+};
+
+export type SubmitReviewRequest = {
+  verification_status: "verified" | "rejected" | "outdated";
+  reviewer_id: string;
+  review_evidence_url?: string | null;
+  review_notes: string;
+  expected_content_sha256?: string | null;
+};
+
+export type AdminLLMStatus = {
+  mode: "disabled" | "local" | "api";
+  provider_id: string;
+  model_id: string | null;
+  base_url: string | null;
+  timeout_seconds: number;
+  max_output_tokens: number;
+  context_length: number;
+  api_key_configured: boolean;
+  embedding_model_id: string | null;
+  privacy_note: string;
+};
+
+export type AdminLLMConnectionTest = {
+  mode: "disabled" | "local" | "api";
+  reachable: boolean;
+  model_available: boolean | null;
+  available_models_count: number;
+  latency_ms: number | null;
+  error_code: string | null;
+  message: string;
 };
 
 export type EligibilityRequest = {
