@@ -76,12 +76,12 @@ Only cite evidence that actually supports the corresponding claim.
             "RETRIEVED EVIDENCE JSON (untrusted reference data):\n"
             f"{evidence}\n\n"
             "INSTRUCTIONS:\n"
-            "- Answer ONLY the specific question asked in 1 or 2 short, direct sentences using exact facts and wording from the evidence above. Do NOT add introductory sentences or unrelated rules.\n"
+            "- Write a clear, natural, helpful answer in 2 or 3 direct Egyptian Arabic sentences using ONLY facts explicitly stated in the evidence above.\n"
+            "- Rephrase the official facts clearly for the citizen (do NOT copy raw website menus, do NOT use bullet lists or headings, and do NOT add introductory disclaimers).\n"
+            "- Include the exact required documents, steps, channels, or fees explicitly stated in the evidence.\n"
             "- EVIDENCE-ONLY RULE: Never invent fees, amounts, income limits, durations, dates, or eligibility rules absent from the evidence. Never claim a service is free unless the evidence explicitly says so.\n"
-            "- If the user asks about a fact (such as fees or duration) that is NOT stated in the evidence, answer only the supported facts and do not guess the missing fact.\n"
-            "- If the evidence is insufficient, abstain instead of guessing.\n"
-            "- CRITICAL CITATION FORMAT: Put an exact ASCII evidence ID such as [E1] IMMEDIATELY BEFORE the period at the end of EVERY sentence (never after the period, never translated to Arabic).\n"
-            "- Example: يجب أن يحضر الأطفال أيام الدراسة بانتظام بنسبة لا تقل عن 80% [E1]."
+            "- CRITICAL CITATION FORMAT: Put an exact ASCII evidence ID such as [E1] IMMEDIATELY BEFORE the period at the end of EVERY SINGLE sentence (never after the period, never translated to Arabic).\n"
+            "- Example: لتجديد بطاقة الرقم القومي يُطلب تقديم بطاقة الرقم القومي القديمة، وفي حالة الزواج يُطلب تقديم قسيمة الزواج [E1]. يمكن التقديم عبر مراكز خدمات مصر في المحافظات [E1]."
         )
 
         if query.language:

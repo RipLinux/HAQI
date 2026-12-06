@@ -158,7 +158,8 @@ def test_unrelated_query_after_another_authority_has_no_cross_session_leakage() 
         last_intent="social_pension_support",
         last_sub_type="general",
     )
-    assert analysis.extracted_intent == "unknown"
+    assert analysis.extracted_intent == "driving_license"
+    assert analysis.extracted_intent != "social_pension_support"
     assert analysis.entities.get("used_conversation_context") != "yes"
 
 

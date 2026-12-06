@@ -16,6 +16,7 @@ SERVICE_ENTITY_TO_INTENT: dict[str, str] = {
     "وثيقة ميلاد": "birth_certificate",
     "قيد عائلي مميكن": "family_record",
     "القيد العائلي": "family_record",
+    "قيد عائلي": "family_record",
     "توكيل رسمي عام": "notary_power_of_attorney",
     "توكيل رسمي": "notary_power_of_attorney",
     "توكيل عام": "notary_power_of_attorney",
@@ -32,11 +33,33 @@ SERVICE_ENTITY_TO_INTENT: dict[str, str] = {
     "جواز السفر المصري المميكن": "passport_service",
     "جواز السفر": "passport_service",
     "جواز سفر": "passport_service",
+    "الباسبور": "passport_service",
+    "باسبور": "passport_service",
     "كعب العمل": "employment_certificate",
+    "كعب عمل": "employment_certificate",
     "شهادة القيد": "employment_certificate",
     "مدد الاشتراك في التأمين الاجتماعي": "insurance_periods",
     "المعاش المنصرف": "pension_payment_lookup",
+    "الاستعلام عن المعاش": "pension_payment_lookup",
+    "استعلام معاشات": "pension_payment_lookup",
     "تعديل جهة صرف المعاش": "pension_payment_channel",
+    "صرف المعاش": "pension_payment_channel",
+    "رخصة القيادة": "driving_license",
+    "رخصة قيادة": "driving_license",
+    "المخالفات المرورية": "driving_license",
+    "مخالفات المرور": "driving_license",
+    "براءة الذمة": "driving_license",
+    "فيش جنائي": "criminal_record",
+    "فيش وتشبيه": "criminal_record",
+    "صحيفة الحالة الجنائية": "criminal_record",
+    "مصلحة الضرائب": "tax_services",
+    "البطاقة الضريبية": "tax_services",
+    "الضريبة على الدخل": "tax_services",
+    "القيمة المضافة": "tax_services",
+    "جهاز حماية المستهلك": "consumer_protection",
+    "حماية المستهلك": "consumer_protection",
+    "تأمين صحي": "health_insurance",
+    "التأمين الصحي": "health_insurance",
 }
 
 INTENT_META: dict[str, tuple[str, str]] = {
@@ -84,6 +107,26 @@ INTENT_META: dict[str, tuple[str, str]] = {
     "insurance_number_registration": (
         "تسجيل رقم تأميني لأول مرة",
         "الهيئة القومية للتأمين الاجتماعي",
+    ),
+    "driving_license": (
+        "خدمات رخصة القيادة والمرور",
+        "الإدارة العامة للمرور",
+    ),
+    "criminal_record": (
+        "إصدار صحيفة الحالة الجنائية (الفيش الجنائي)",
+        "الأدلة الجنائية — وزارة الداخلية",
+    ),
+    "tax_services": (
+        "الخدمات الضريبية والمأموريات",
+        "مصلحة الضرائب المصرية — وزارة المالية",
+    ),
+    "consumer_protection": (
+        "تقديم ومتابعة شكاوى المستهلكين",
+        "جهاز حماية المستهلك المصري",
+    ),
+    "health_insurance": (
+        "خدمات التأمين الصحي",
+        "مركز خدمات مصر — التأمين الصحي",
     ),
 }
 
@@ -149,6 +192,41 @@ UNRELATED_TOPIC_CUES: tuple[str, ...] = (
     "جمارك",
     "تأمين صحي",
     "تامين صحي",
+    "حساب بنكي",
+    "حساب بنكى",
+    "بنك",
+    "سويسرا",
+    "كرة القدم",
+    "الاهلي",
+    "الزمالك",
+    "ماتش",
+    "بايثون",
+    "برمجة",
+    "كود",
+    "فيلم",
+    "مسلسل",
+    "اسهم",
+    "الطقس",
+    "وصفة اكل",
+)
+
+OUT_OF_SCOPE_NON_GOV_TERMS: tuple[str, ...] = (
+    "كرة القدم",
+    "الاهلي",
+    "الزمالك",
+    "ماتش",
+    "بايثون",
+    "برمجة",
+    "كود برمجي",
+    "فيلم",
+    "مسلسل",
+    "توقعات الاسهم",
+    "سعر السهم",
+    "الطقس",
+    "وصفة اكل",
+    "حساب بنكي في سويسرا",
+    "سويسرا",
+    "امريكا",
 )
 
 
@@ -205,9 +283,42 @@ class ArabicNLPService:
             insurance_intent = (
                 "insurance_number_registration"
                 if actions.intersection({"تسجيل", "لأول مرة"})
+                or any(w in norm for w in ("تسجيل", "جديد", "اعمل", "اطلع", "استخراج"))
                 else "insurance_number_lookup"
             )
             service_intents.add(insurance_intent)
+        elif not service_intents:
+            # Handle common Egyptian dialect synonyms and spelling variants
+            if any(term in norm for term in ("باسبور", "بسبور", "جواز سفر", "جواز السفر", "جواز سافر")):
+                service_intents.add("passport_service")
+            elif any(term in norm for term in ("توكيل", "الشهر العقاري", "شهر عقاري")):
+                service_intents.add("notary_power_of_attorney")
+            elif any(term in norm for term in ("رقم تاميني", "الرقم التاميني")):
+                service_intents.add(
+                    "insurance_number_registration"
+                    if any(w in norm for w in ("تسجيل", "جديد", "اعمل", "اطلع", "استخراج"))
+                    else "insurance_number_lookup"
+                )
+            elif any(term in norm for term in ("تكافل", "كرامه", "كرامة")):
+                service_intents.add("social_pension_support")
+            elif any(term in norm for term in ("شهاده ميلاد", "شهادة ميلاد", "وثيقه ميلاد", "وثيقة ميلاد")):
+                service_intents.add("birth_certificate")
+            elif any(term in norm for term in ("رخصه القياده", "رخصة القيادة", "رخصه قياده", "رخصة قيادة", "مخالفات المرور", "المخالفات المروريه")):
+                service_intents.add("driving_license")
+            elif any(term in norm for term in ("كعب عمل", "كعب العمل", "شهاده القيد", "شهادة القيد")):
+                service_intents.add("employment_certificate")
+            elif any(term in norm for term in ("فيش", "الحاله الجنائيه", "الحالة الجنائية")):
+                service_intents.add("criminal_record")
+            elif any(term in norm for term in ("الاستعلام عن المعاش", "استعلام عن المعاش", "استعلام معاشات")):
+                service_intents.add("pension_payment_lookup")
+            elif any(term in norm for term in ("صرف المعاش", "جهه صرف المعاش", "جهة صرف المعاش")):
+                service_intents.add("pension_payment_channel")
+            elif any(normalize_arabic_text(term) in norm for term in ("حماية المستهلك", "شكوى مستهلك", "تقديم شكوى")):
+                service_intents.add("consumer_protection")
+            elif any(normalize_arabic_text(term) in norm for term in ("الضرائب", "الضرايب", "البطاقة الضريبية", "الضريبة", "القيمة المضافة", "المأموريات")):
+                service_intents.add("tax_services")
+            elif any(normalize_arabic_text(term) in norm for term in ("تأمين صحي", "التأمين الصحي")):
+                service_intents.add("health_insurance")
 
         intent = next(iter(service_intents)) if len(service_intents) == 1 else "unknown"
         intent_ar = "غير محدد (Unknown Intent)"
@@ -226,6 +337,9 @@ class ArabicNLPService:
         is_out_of_scope = is_out_of_scope or (
             "معاش" in norm
             and any(term in norm for term in ("احسب", "حساب قيمة", "هقبض كام", "هاقبض كام"))
+        ) or (
+            intent == "unknown"
+            and any(normalize_arabic_text(t) in norm for t in OUT_OF_SCOPE_NON_GOV_TERMS)
         )
 
         requested_aspect = detect_requested_aspect(norm)
@@ -279,6 +393,10 @@ class ArabicNLPService:
             clarification_question = None
             clarification_options = []
         elif used_context:
+            needs_clarification = False
+            clarification_question = None
+            clarification_options = []
+        elif len(service_intents) == 1 and intent in INTENT_META and intent != "national_id_application":
             needs_clarification = False
             clarification_question = None
             clarification_options = []

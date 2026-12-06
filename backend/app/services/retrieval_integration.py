@@ -14,6 +14,7 @@ from app.modules.retrieval.hybrid_search.fusion import reciprocal_rank_fusion
 from app.modules.retrieval.legacy_adapter import LegacyRetrievalAdapter
 from app.schemas import NLPAnalysisResult
 from app.services.authority_routing import chunk_matches_intent_authority
+from app.services.cache import query_embedding_cache
 from app.services.nlp_integration import normalize_arabic_text
 from app.source_provenance import source_metadata_fingerprint
 
@@ -176,7 +177,11 @@ class HybridRetrievalService:
         ):
             try:
                 provider = self.embedding_provider
-                query_vector = provider.embed_query(query_text)
+                cache_key = f"{provider.model_id}:{normalize_arabic_text(query_text)}"
+                query_vector = query_embedding_cache.get(cache_key)
+                if query_vector is None:
+                    query_vector = provider.embed_query(query_text)
+                    query_embedding_cache.set(cache_key, query_vector)
                 dimensions = provider.get_embedding_dimension()
                 semantic_ranked = db_manager.search_semantic_chunks(
                     vector=query_vector,
@@ -190,6 +195,7 @@ class HybridRetrievalService:
                     chunk
                     for chunk in semantic_ranked
                     if self._is_verified_active_source(chunk)
+                    and chunk_matches_intent_authority(chunk, nlp_result.extracted_intent)
                 ]
             except RuntimeError:
                 # Non-PostgreSQL or unconfigured vector backend falls back safely to BM25.

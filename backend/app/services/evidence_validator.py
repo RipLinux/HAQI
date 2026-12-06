@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import db_manager
 from app.schemas import EvidenceValidationReport, NLPAnalysisResult
+from app.services.authority_routing import chunk_matches_intent_authority
 from app.services.nlp_integration import normalize_arabic_text
 from app.source_registry import host_matches_official_domains, validate_official_url
 
@@ -89,11 +90,22 @@ class EvidenceValidationService:
         # Pillar 1: هوية المصدر (Source Identity Verification)
         source_verified = self._verify_source_authority(top_chunk)
 
-        # Pillar 2: فحص الصلة (Relevance Check against threshold)
+        # Pillar 2: فحص الصلة (Relevance Check against threshold + strict authority/intent alignment)
+        intent_aligned = (
+            top_chunk.get("intent_tag") == nlp_result.extracted_intent
+            or (
+                nlp_result.extracted_intent
+                and nlp_result.extracted_intent != "unknown"
+                and chunk_matches_intent_authority(top_chunk, nlp_result.extracted_intent)
+            )
+        )
         relevance_passed = (
             max_rel_score >= settings.min_relevance_score
-            and top_chunk.get("intent_tag") == nlp_result.extracted_intent
-            and (not nlp_result.sub_type or top_chunk.get("sub_type") == nlp_result.sub_type)
+            and intent_aligned
+            and (
+                not nlp_result.sub_type
+                or top_chunk.get("sub_type") in {nlp_result.sub_type, "general", None, ""}
+            )
         )
 
         # Pillar 3: تتبع التواريخ (Date & Freshness Tracking)

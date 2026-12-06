@@ -177,7 +177,7 @@ def test_relevant_moss_followups_inherit_context_while_unrelated_do_not() -> Non
         last_sub_type="general",
     )
     assert unrelated_driving.extracted_intent != "social_pension_support"
-    assert unrelated_driving.is_out_of_scope is True
+    assert unrelated_driving.entities.get("used_conversation_context") != "yes"
 
     # Generic off-topic question after MOSS must NOT inherit MOSS intent
     unrelated_weather = nlp_service.analyze_query(

@@ -5,12 +5,11 @@ Lead Developer: Maha — Backend, Database & Evaluation
 """
 
 
-import os
-import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -57,15 +56,21 @@ from app.security.anonymous import (
     set_rotated_identity_cookie,
 )
 
+from app.security.auth import (
+    AuthenticatedPrincipal,
+    require_admin_principal,
+    require_reviewer_principal,
+)
+from app.security.middleware import (
+    SecurityHeadersMiddleware,
+    SlidingWindowRateLimitMiddleware,
+)
+
 settings = get_settings()
 
-def require_admin(x_admin_key: str | None = Header(default=None)) -> None:
-    """Protects admin routes with the ADMIN_API_KEY environment variable (header X-Admin-Key)."""
-    expected = os.getenv("ADMIN_API_KEY")
-    if not expected:
-        raise HTTPException(status_code=503, detail="Admin API disabled: ADMIN_API_KEY is not set")
-    if not x_admin_key or not secrets.compare_digest(x_admin_key.encode(), expected.encode()):
-        raise HTTPException(status_code=401, detail="Invalid or missing admin key")
+# Server-side RBAC dependencies (Entra ID OIDC JWT or local dev ADMIN_API_KEY)
+require_admin = require_admin_principal
+require_reviewer = require_reviewer_principal
 
 
 @asynccontextmanager
@@ -87,12 +92,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(SlidingWindowRateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Admin-Key", "Accept"],
 )
 
 
@@ -170,6 +177,45 @@ def process_chat_query(
         )
     except SessionOwnershipError as exc:
         raise HTTPException(status_code=404, detail="Conversation not found") from exc
+
+
+@app.post("/api/v1/chat/stream", tags=["Citizen Chat & RAG"])
+def process_chat_query_stream(
+    request: ChatRequest,
+    response: Response,
+    _: None = Depends(require_same_origin),
+    principal: AnonymousPrincipal | None = Depends(get_existing_anonymous_identity),
+    db_session: Session = Depends(get_db_session),
+):
+    """Stream validated citizen chat response via Server-Sent Events (SSE)."""
+    if not request.question or not request.question.strip():
+        raise HTTPException(status_code=400, detail="Invalid question: السؤال فارغ")
+
+    if principal is None:
+        if request.session_id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        principal = issue_anonymous_identity(response, db_session)
+
+    try:
+        result = rag_service.process_citizen_query(
+            request,
+            owner_id=principal.user_id,
+            db_session=db_session,
+        )
+    except SessionOwnershipError as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
+
+    def _event_stream():
+        import json as _json
+
+        yield f"event: meta\ndata: {_json.dumps({'decision_type': result.decision_type, 'session_id': result.session_id, 'citations': [c.model_dump() for c in result.citations]}, ensure_ascii=False, default=str)}\n\n"
+        text = result.answer or ""
+        chunk_size = 48
+        for idx in range(0, len(text), chunk_size):
+            yield f"event: delta\ndata: {_json.dumps({'text': text[idx:idx + chunk_size]}, ensure_ascii=False)}\n\n"
+        yield f"event: done\ndata: {_json.dumps(result.model_dump(), ensure_ascii=False, default=str)}\n\n"
+
+    return StreamingResponse(_event_stream(), media_type="text/event-stream")
 
 
 # ============================================================================
@@ -578,13 +624,13 @@ def ingest_registered_official_document(doc_code: str):
 @app.get(
     "/api/v1/documents/{doc_code}/review-package",
     tags=["Knowledge Base & Metadata Registry"],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_reviewer)],
 )
 def get_document_review_package(
     doc_code: str,
     db_session: Session = Depends(get_db_session),
 ):
-    """Returns full review metadata, current chunks, and review history for an admin reviewer."""
+    """Returns full review metadata, current chunks, and review history for a reviewer."""
     package = db_manager.get_document_review_package(doc_code, db_session=db_session)
     if package is None:
         raise HTTPException(status_code=404, detail="Source document not found")
@@ -595,11 +641,11 @@ def get_document_review_package(
     "/api/v1/documents/{doc_code}/reviews",
     response_model=DocumentMetadataSchema,
     tags=["Knowledge Base & Metadata Registry"],
-    dependencies=[Depends(require_admin)],
 )
 def review_official_document(
     doc_code: str,
     request: SourceReviewRequest,
+    principal: AuthenticatedPrincipal = Depends(require_reviewer),
     db_session: Session = Depends(get_db_session),
 ):
     """Records a human review decision and its evidence for the current source metadata."""
@@ -611,7 +657,12 @@ def review_official_document(
             status_code=422,
             detail="review_evidence_url is required to verify a source",
         )
-    if not request.reviewer_id.strip() or not request.review_notes.strip():
+    effective_reviewer_id = (
+        principal.subject
+        if principal.auth_method == "oidc_jwt"
+        else request.reviewer_id
+    )
+    if not effective_reviewer_id.strip() or not request.review_notes.strip():
         raise HTTPException(
             status_code=422,
             detail="reviewer_id and review_notes must not be blank",
@@ -621,7 +672,7 @@ def review_official_document(
         reviewed_document = db_manager.record_source_review(
             doc_code=doc_code,
             verification_status=request.verification_status.value,
-            reviewer_id=request.reviewer_id,
+            reviewer_id=effective_reviewer_id,
             review_evidence_url=(
                 str(request.review_evidence_url) if request.review_evidence_url else None
             ),

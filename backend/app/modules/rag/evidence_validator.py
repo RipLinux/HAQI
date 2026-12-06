@@ -70,7 +70,19 @@ class EvidenceValidator:
                 sentences[-1] = f"{sentences[-1]} {segment}"
             else:
                 sentences.append(segment)
-        if any(not EVIDENCE_PATTERN.search(sentence) for sentence in sentences):
+        # Ignore pure structural markdown headings / section labels (e.g. "### المستندات المطلوبة:")
+        # while strictly requiring EVERY factual sentence to carry a valid [E#] citation.
+        factual_sentences = [
+            s
+            for s in sentences
+            if not (
+                s.startswith("#")
+                or (len(s) <= 45 and s.rstrip("*").endswith(":"))
+            )
+        ]
+        if not factual_sentences or any(
+            not EVIDENCE_PATTERN.search(sentence) for sentence in factual_sentences
+        ):
             return self._abstain(
                 "Every answer sentence must include a verifiable evidence reference."
             )
