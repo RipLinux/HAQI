@@ -25,3 +25,10 @@
   - `HAQI_Presentation_Source/build_presentation.py` (reproducible generator script)
   - `HAQI_Speaker_Notes_AR.md`, `HAQI_Demo_Script_AR.md`, `HAQI_Defense_QA_AR.md` (32 Q&As), `HAQI_One_Page_Summary_AR.md`.
 - **Deployment Status:** No runtime code changed in the freeze commit; live Azure containers remain on verified release `aaa0cf8`.
+
+
+## 4. Final Template Adaptation, Rejected Source Cleanup & Admin Access Release (`3ec68e0`)
+- **Live Deployed Runtime Release SHA:** `3ec68e0` (`haqi-backend:3ec68e0` + `haqi-frontend:3ec68e0` in `rg-haqi-demo-frc`, CI run `47658407163` = `success`).
+- **Rejected Source Exclusion:** All 5 legacy/rejected records (`CSO-NID-2025-V3`, `CSO-CERT-2025-V2`, `MOSS-PENSION-2025-V2`, `MOL-EMPLOYMENT-CERTIFICATE-2026`, `NOSI-INSURANCE-PERIODS`) are excluded from `/sources`, `GET /api/v1/documents`, `GET /api/v1/services`, `GET /api/v1/health`, and RAG retrieval (**151 verified official sources** live across **8 authorities**, `0` leaked), while audit history is preserved under `GET /api/v1/admin/documents` (`401` unauthenticated).
+- **Verified Admin Interface & Auth:** `https://ca-haqi-frontend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io/review` (`ADMIN_AUTH_MODE=oidc`, Microsoft Entra ID `HAQI-Demo-Backend`, roles `HAQI.Admin` & `HAQI.Reviewer`; no shared admin key in production; runtime secrets in `kv-haqi-demo-grjjly`). Full guide in `docs/ADMIN_ACCESS_AND_SOURCE_MANAGEMENT.md` and `README.md`.
+- **Official Adapted Presentation:** `presentation/HAQI_Final_Presentation.pptx` + `presentation/HAQI_Final_Presentation.pdf` (30 editable Arabic RTL slides adapted directly from `presentation/HAQI_Presentation_Source/Original_Supplied_Template.pptx` preserving its exact Navy/Blue/Teal palette, MCIT+DEPI logos, and team roster).

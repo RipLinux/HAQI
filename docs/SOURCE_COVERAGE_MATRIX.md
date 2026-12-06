@@ -60,3 +60,19 @@
 | `NOSI-INSURANCE-PERIODS` | **rejected** (`AUTHENTICATION_REQUIRED`) | Viewing personal insurance contribution periods requires an authenticated personal government account on `nosi.gov.eg` / `digital.gov.eg`. Kept unapproved to prevent private-account hallucination. |
 
 > **Note on 6 legacy-seeded documents (`MOJ-NOTARY-2025-V1`, `MOI-PASSPORT-2025-V2`, and 4 `NOSI-*`):** Each contains 1 inactive seed chunk (excluded by `_is_verified_active_source` content-hash check) plus 100% embedded active chunks (`384`-dim `intfloat/multilingual-e5-small`).
+
+
+---
+
+## Public Catalog Hygiene & Rejected Source Replacement Audit
+
+- **Public Verified Catalog (`/sources`, `GET /api/v1/documents?verified_only=true`):** **151 active verified official `.gov.eg` documents** across **8 Egyptian authorities** (`0` rejected, `0` pending).
+- **Non-Destructive Audit Preservation (`GET /api/v1/admin/documents`, Entra ID `HAQI.Admin` / `HAQI.Reviewer` only):** The **5 legacy/rejected records** are completely excluded from public `/sources`, public service lists, public counts, and RAG retrieval, while preserved in the administrative audit database:
+
+| Rejected Record | Rejection Reason | Verified Official Replacement(s) in Active Catalog |
+| --- | --- | --- |
+| `CSO-NID-2025-V3` | Legacy `cso.moi.gov.eg` login wall | `KM-NID-RENEW`, `KM-NID-FIRST`, `KM-NID-DAMAGED`, `KM-NID-UPDATE`, `KM-NID-APPROVE`, `KM-NID-FINES` (`khadamatmisr.gov.eg`) |
+| `CSO-CERT-2025-V2` | Legacy `cso.moi.gov.eg` extraction failure | `KM-BIRTH-FIRST`, `KM-BIRTH-REISSUE`, `KM-FAMILY-RECORD`, `KM-MARRIAGE-CERT`, `KM-DEATH-CERT` (`khadamatmisr.gov.eg`) |
+| `MOSS-PENSION-2025-V2` | Duplicate of canonical MOSS record | `PILOT-MOSS-1` (`moss.gov.eg`, 5 chunks) |
+| `MOL-EMPLOYMENT-CERTIFICATE-2026` | Legacy `manpower.gov.eg` unreachable | `MOL-QA-GUIDE-PDF` (`labour.gov.eg`, 49 chunks) |
+| `NOSI-INSURANCE-PERIODS` | Personal citizen contribution records require official `nosi.gov.eg` login (not bypassed) | 8 verified public procedural guidance sources (`NOSI-INSURANCE-NUMBER-LOOKUP`, `NOSI-INSURANCE-NUMBER-REGISTRATION`, `NOSI-PENSION-PAYMENT-LOOKUP`, `NOSI-PENSION-PAYMENT-CHANNEL`, `KM-NOSI-REG`, `KM-NOSI-PENSION-INQ`, `KM-NOSI-INSURED-INQ`, `KM-NOSI-PRINT-PAY`) |

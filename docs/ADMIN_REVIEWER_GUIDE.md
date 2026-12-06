@@ -4,12 +4,16 @@ HAQI enforces a **Human-in-the-Loop Governance Workflow** so that no unverified,
 
 ---
 
-## 1. Roles & Authentication (`ADMIN_AUTH_MODE`)
+## 1. Administrative Interface & Authentication (`ADMIN_AUTH_MODE`)
+
+- **Verified Production Review URL:** `https://ca-haqi-frontend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io/review` (and `/review/{doc_code}`).
+- **Production Authentication:** Production administration uses Microsoft Entra ID (`ADMIN_AUTH_MODE=oidc`, App Registration `HAQI-Demo-Backend`, Audience `api://2c2eaf7d-3a3f-45e1-85a7-c2687e93a5ee`). No shared administrator key is required in production.
+- See [Admin Access & Source Management](ADMIN_ACCESS_AND_SOURCE_MANAGEMENT.md) for full Entra ID role assignment, Bearer token login, Key Vault (`kv-haqi-demo-grjjly`), and recovery procedures.
 
 | Mode | Environment | Authentication Mechanism |
 | --- | --- | --- |
-| `oidc` | Production | Microsoft Entra ID JWT (`Authorization: Bearer <token>`) enforcing roles `HAQI.Admin` and `HAQI.Reviewer` |
-| `api_key` | Local Dev / Controlled Staging | `X-Admin-API-Key` header matched against Key Vault / `.env` secret |
+| `oidc` | **Production (Azure)** | Microsoft Entra ID JWT (`Authorization: Bearer <token>`) enforcing roles `HAQI.Admin` and `HAQI.Reviewer` |
+| `api_key` | Local Dev / Tests Only | `X-Admin-Key` header matched against local `.env` `ADMIN_API_KEY` |
 
 - **`HAQI.Reviewer`**: May inspect `/review-package`, submit `approved` / `rejected` decisions on `/reviews`, and resolve `/contradictions`.
 - **`HAQI.Admin`**: Full reviewer permissions plus authority registration, document ingestion, LLM diagnostics (`/api/v1/admin/llm/*`), and evaluation runs (`/api/v1/evaluation/run`).

@@ -51,7 +51,8 @@ The HAQI backend is a **FastAPI** application (`backend/main.py`) exposing **28 
 | --- | --- | --- |
 | `GET` | `/api/v1/authorities` | List registered Egyptian government authorities and official domains |
 | `POST` | `/api/v1/authorities` | Register a new official `.gov.eg` authority *(Admin)* |
-| `GET` | `/api/v1/documents` | List cataloged official documents with verification and ingestion status |
+| `GET` | `/api/v1/documents` | List active public official documents (excludes `rejected`/`superseded` records; supports `?verified_only=true`) |
+| `GET` | `/api/v1/admin/documents` | List full document catalog including archived/rejected audit records *(Reviewer/Admin)* |
 | `POST` | `/api/v1/documents` | Register a new candidate `.gov.eg` document *(Admin)* |
 | `POST` | `/api/v1/documents/{doc_code}/ingest` | Fetch, extract, chunk, and embed an official document *(Admin)* |
 | `GET` | `/api/v1/documents/{doc_code}/review-package` | Retrieve full extracted text, metadata, and diff for human review *(Reviewer/Admin)* |

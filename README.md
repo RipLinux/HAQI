@@ -126,11 +126,29 @@ cd frontend && npm run build
 | Path | Purpose |
 | --- | --- |
 | `backend/` | FastAPI application (`main.py`), SQLAlchemy models, Alembic migrations, Hybrid RAG pipeline, `EvidenceValidator`, official web search, and `285` automated tests |
-| `frontend/` | React + TypeScript + Vite Arabic RTL citizen UI (`/`, `/sources`, `/services`, `/admin/review`) |
+| `frontend/` | React + TypeScript + Vite Arabic RTL citizen UI (`/`, `/sources`, `/services`, `/review`) |
 | `infra/azure/` | Azure Bicep IaC templates, Container Apps, Key Vault, ACR, and PostgreSQL deployment scripts |
 | `docs/` | Complete technical, architectural, AI/RAG, database, API, deployment, privacy, and Arabic user documentation |
 | `presentation/` | Complete 40-minute editable Arabic PowerPoint (`HAQI_Final_Presentation.pptx`), PDF export, generator script, speaker notes, 5-minute demo script, 32 defense Q&As, and 1-page summary |
 | `scripts/` | Official source ingestion, verification, benchmarking, and live acceptance verification scripts |
+
+---
+
+## Administration & Source Management
+
+- **Verified Production Admin / Source Review URL:**
+  `https://ca-haqi-frontend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io/review`
+  *(Direct document route: `/review/{doc_code}`)*
+- **Purpose:** Allows authorized reviewers and administrators to inspect extracted `.gov.eg` review packages, approve/reject official sources, audit historical/rejected records (`GET /api/v1/admin/documents`), resolve contradictions, and verify live LLM status.
+- **Who May Access:** Authorized users holding the Microsoft Entra ID **`HAQI.Admin`** or **`HAQI.Reviewer`** application roles. Ordinary citizens cannot access administrative endpoints (`401`/`403` enforced server-side).
+- **Production Authentication Method:**
+  **Production administration uses Microsoft Entra ID. No shared administrator key is required.**
+  - Entra ID App Registration: **`HAQI-Demo-Backend`** (`App ID: 2c2eaf7d-3a3f-45e1-85a7-c2687e93a5ee`, Audience: `api://2c2eaf7d-3a3f-45e1-85a7-c2687e93a5ee`, Tenant: `0bc92751-071a-4e2c-a48b-633206fef374`, `ADMIN_AUTH_MODE=oidc`).
+  - **Obtaining an Entra ID Role:** A tenant Application Administrator assigns **`HAQI.Admin`** or **`HAQI.Reviewer`** under **Azure Portal → Microsoft Entra ID → Enterprise applications → `HAQI-Demo-Backend` → Users and groups**.
+  - **Signing In:** Run `az account get-access-token --resource api://2c2eaf7d-3a3f-45e1-85a7-c2687e93a5ee --query accessToken -o tsv` and paste the short-lived Bearer JWT into `/review` (kept strictly in memory).
+- **Local Development Only (`ADMIN_AUTH_MODE=api_key`):** Set `ADMIN_API_KEY` in your local `.env` (never committed). Runtime cloud secrets (`database-url`, `azure-ai-api-key`) are managed in Azure Key Vault **`kv-haqi-demo-grjjly`** (`rg-haqi-demo-frc`).
+- **Full Access & Recovery Guide:** [Admin Access & Source Management](docs/ADMIN_ACCESS_AND_SOURCE_MANAGEMENT.md) · [Admin & Reviewer Guide](docs/ADMIN_REVIEWER_GUIDE.md)
+- **Security Warning:** Never commit real Bearer tokens, `ADMIN_API_KEY`, Key Vault secrets, or `.env` files to GitHub, docs, slides, or screenshots.
 
 ---
 
@@ -140,7 +158,7 @@ cd frontend && npm run build
 - **Data & Interfaces**: [Database Documentation](docs/DATABASE_DOCUMENTATION.md) · [API Documentation](docs/API_DOCUMENTATION.md) · [Source Coverage Matrix](docs/SOURCE_COVERAGE_MATRIX.md)
 - **Operations & Security**: [Deployment Guide](docs/DEPLOYMENT_GUIDE.md) · [Deployment Report](docs/DEPLOYMENT_REPORT.md) · [Privacy & Data Handling](docs/PRIVACY_AND_DATA_HANDLING.md) · [Security Policy](SECURITY.md)
 - **Evaluation & Quality**: [Performance Report](docs/PERFORMANCE_REPORT.md) · [AI Quality Evaluation](docs/AI_QUALITY_EVALUATION.md) · [Testing & Evaluation](docs/TESTING_AND_EVALUATION.md)
-- **Guides & Limitations**: [Arabic User Guide (دليل المستخدم)](docs/USER_GUIDE_AR.md) · [Admin & Reviewer Guide](docs/ADMIN_REVIEWER_GUIDE.md) · [Known Limitations & Future Work](docs/KNOWN_LIMITATIONS_AND_FUTURE_WORK.md)
+- **Guides & Limitations**: [Arabic User Guide (دليل المستخدم)](docs/USER_GUIDE_AR.md) · [Admin Access & Source Management](docs/ADMIN_ACCESS_AND_SOURCE_MANAGEMENT.md) · [Admin & Reviewer Guide](docs/ADMIN_REVIEWER_GUIDE.md) · [Known Limitations & Future Work](docs/KNOWN_LIMITATIONS_AND_FUTURE_WORK.md)
 - **Final Defense & Presentation**: [One-Page Summary (AR)](presentation/HAQI_One_Page_Summary_AR.md) · [Speaker Notes (AR)](presentation/HAQI_Speaker_Notes_AR.md) · [5-Minute Demo Script (AR)](presentation/HAQI_Demo_Script_AR.md) · [Defense Q&A (AR)](presentation/HAQI_Defense_QA_AR.md)
 
 ---

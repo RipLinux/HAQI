@@ -25,3 +25,12 @@
 - **Live Playwright Desktop + Mobile Acceptance (`aaa0cf8`):** `6/6` suggestions, `12/12` supported (**`12/12` direct `gpt-4.1-mini` generation**), `2/2` safe abstentions, Mobile `390px` RTL `overflowX=false`, `CONSOLE_ERRORS=0`, `312` `.gov.eg` links on `/sources`.
 - **Performance & Load Test:** Fresh warm mean `2.23 s` (`llm=870–1310 ms`), warm cache `0.96 s`, `10/10` concurrent users `P95=4.70 s` (`0%` error). See `docs/PERFORMANCE_REPORT.md` & `docs/AI_QUALITY_EVALUATION.md`.
 - **Estimated Monthly Azure Cost:** **~\$22–\$25 USD/month** (reduced from `~$35–$48/mo` by moving Ollama to `minReplicas: 0` standby).
+
+
+---
+
+## Administrative Interface & Production Auth Verification
+- **Admin / Source Review URL:** `https://ca-haqi-frontend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io/review`
+- **Production Auth:** `ADMIN_AUTH_MODE=oidc` via Microsoft Entra ID (`HAQI-Demo-Backend`, App ID `2c2eaf7d-3a3f-45e1-85a7-c2687e93a5ee`, roles `HAQI.Admin` and `HAQI.Reviewer`). No shared administrator key is required in production.
+- **Azure Key Vault:** `kv-haqi-demo-grjjly` (`rg-haqi-demo-frc`, `francecentral`) storing runtime secrets (`database-url`, `azure-ai-api-key`).
+- **Public Source Exclusion:** Rejected/superseded sources (`5` legacy records) are excluded from `/sources`, `GET /api/v1/documents`, `GET /api/v1/services`, `GET /api/v1/health`, and RAG retrieval, leaving **151 active verified official sources** visible to citizens while preserving audit history under `GET /api/v1/admin/documents`.
