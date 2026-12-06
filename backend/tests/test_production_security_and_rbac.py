@@ -299,7 +299,13 @@ def test_misspelled_colloquial_queries_and_unsupported_service_handling() -> Non
     assert nlp.analyze_query("شروط تكافل و كرامه ايه").extracted_intent == "social_pension_support"
     assert nlp.analyze_query("عايز اعرف رقم تاميني").extracted_intent == "insurance_number_lookup"
     assert nlp.analyze_query("ازاي اجدد رخصة القيادة؟").extracted_intent == "driving_license"
-    assert nlp.analyze_query("ازاي افتح حساب بنكي في سويسرا؟").extracted_intent == "unknown"
+    assert nlp.analyze_query("ازاي اقدم شكوى لجهاز حماية المستهلك؟").extracted_intent == "consumer_protection"
+    assert nlp.analyze_query("ما هي قوانين الضريبة على الدخل؟").extracted_intent == "tax_services"
+    assert nlp.analyze_query("ازاي ادفع تأمين صحي؟").extracted_intent == "health_insurance"
+    oos = nlp.analyze_query("ازاي افتح حساب بنكي في سويسرا؟")
+    assert oos.extracted_intent == "unknown"
+    assert oos.is_out_of_scope is True
+    assert nlp.analyze_query("نتيجة ماتش الاهلي والزمالك كام؟").is_out_of_scope is True
 
 
 def test_infer_document_intent_for_nosi_insurance_number_sources() -> None:

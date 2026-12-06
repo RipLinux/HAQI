@@ -186,6 +186,40 @@ INTENT_ROUTING_RULES: dict[str, dict[str, tuple[str, ...]]] = {
             "صحيفة الحالة الجنائية",
         ),
     },
+    "tax_services": {
+        "authority_ids": ("eta", "khadamatmisr"),
+        "domains": ("eta.gov.eg", "khadamatmisr.gov.eg"),
+        "authority_hints": ("الضرائب", "المالية", "خدمات مصر", "eta", "khadamatmisr"),
+        "required_topic_terms": (
+            "tax_services",
+            "الضرائب",
+            "الضريبة",
+            "الماموريات",
+            "القيمة المضافة",
+            "البطاقة الضريبية",
+        ),
+    },
+    "consumer_protection": {
+        "authority_ids": ("cpa",),
+        "domains": ("cpa.gov.eg",),
+        "authority_hints": ("حماية المستهلك", "cpa"),
+        "required_topic_terms": (
+            "consumer_protection",
+            "حماية المستهلك",
+            "شكوى",
+            "الشكاوى",
+        ),
+    },
+    "health_insurance": {
+        "authority_ids": ("khadamatmisr",),
+        "domains": ("khadamatmisr.gov.eg",),
+        "authority_hints": ("التامين الصحي", "خدمات مصر", "khadamatmisr"),
+        "required_topic_terms": (
+            "health_insurance",
+            "تامين صحي",
+            "التامين الصحي",
+        ),
+    },
 }
 
 _KNOWN_INTENTS = frozenset(INTENT_ROUTING_RULES.keys())

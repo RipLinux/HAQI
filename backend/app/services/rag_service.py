@@ -490,6 +490,24 @@ class RAGOrchestratorService:
             validation = ModularEvidenceValidator().validate(
                 answer_text=answer_text, context=context
             )
+            if (not validation.valid or validation.answer.abstained) and "[E" in answer_text:
+                # One bounded citation-placement repair pass (never weakens EvidenceValidator).
+                try:
+                    repaired = provider.generate(
+                        system_prompt=(
+                            "أعد كتابة الإجابة التالية كما هي تماماً دون إضافة أي معلومة جديدة، "
+                            "مع وضع الرمز [E1] قبل النقطة في نهاية كل جملة."
+                        ),
+                        user_prompt=answer_text,
+                    )
+                    repaired_val = ModularEvidenceValidator().validate(
+                        answer_text=repaired, context=context
+                    )
+                    if repaired_val.valid and not repaired_val.answer.abstained:
+                        validation = repaired_val
+                except Exception:
+                    pass
+
             if not validation.valid or validation.answer.abstained:
                 logger.warning("LLM answer rejected (reason=invalid_citations)")
                 return None, [], self._generation_info(

@@ -52,6 +52,14 @@ SERVICE_ENTITY_TO_INTENT: dict[str, str] = {
     "فيش جنائي": "criminal_record",
     "فيش وتشبيه": "criminal_record",
     "صحيفة الحالة الجنائية": "criminal_record",
+    "مصلحة الضرائب": "tax_services",
+    "البطاقة الضريبية": "tax_services",
+    "الضريبة على الدخل": "tax_services",
+    "القيمة المضافة": "tax_services",
+    "جهاز حماية المستهلك": "consumer_protection",
+    "حماية المستهلك": "consumer_protection",
+    "تأمين صحي": "health_insurance",
+    "التأمين الصحي": "health_insurance",
 }
 
 INTENT_META: dict[str, tuple[str, str]] = {
@@ -107,6 +115,18 @@ INTENT_META: dict[str, tuple[str, str]] = {
     "criminal_record": (
         "إصدار صحيفة الحالة الجنائية (الفيش الجنائي)",
         "الأدلة الجنائية — وزارة الداخلية",
+    ),
+    "tax_services": (
+        "الخدمات الضريبية والمأموريات",
+        "مصلحة الضرائب المصرية — وزارة المالية",
+    ),
+    "consumer_protection": (
+        "تقديم ومتابعة شكاوى المستهلكين",
+        "جهاز حماية المستهلك المصري",
+    ),
+    "health_insurance": (
+        "خدمات التأمين الصحي",
+        "مركز خدمات مصر — التأمين الصحي",
     ),
 }
 
@@ -176,6 +196,37 @@ UNRELATED_TOPIC_CUES: tuple[str, ...] = (
     "حساب بنكى",
     "بنك",
     "سويسرا",
+    "كرة القدم",
+    "الاهلي",
+    "الزمالك",
+    "ماتش",
+    "بايثون",
+    "برمجة",
+    "كود",
+    "فيلم",
+    "مسلسل",
+    "اسهم",
+    "الطقس",
+    "وصفة اكل",
+)
+
+OUT_OF_SCOPE_NON_GOV_TERMS: tuple[str, ...] = (
+    "كرة القدم",
+    "الاهلي",
+    "الزمالك",
+    "ماتش",
+    "بايثون",
+    "برمجة",
+    "كود برمجي",
+    "فيلم",
+    "مسلسل",
+    "توقعات الاسهم",
+    "سعر السهم",
+    "الطقس",
+    "وصفة اكل",
+    "حساب بنكي في سويسرا",
+    "سويسرا",
+    "امريكا",
 )
 
 
@@ -262,6 +313,12 @@ class ArabicNLPService:
                 service_intents.add("pension_payment_lookup")
             elif any(term in norm for term in ("صرف المعاش", "جهه صرف المعاش", "جهة صرف المعاش")):
                 service_intents.add("pension_payment_channel")
+            elif any(normalize_arabic_text(term) in norm for term in ("حماية المستهلك", "شكوى مستهلك", "تقديم شكوى")):
+                service_intents.add("consumer_protection")
+            elif any(normalize_arabic_text(term) in norm for term in ("الضرائب", "الضرايب", "البطاقة الضريبية", "الضريبة", "القيمة المضافة", "المأموريات")):
+                service_intents.add("tax_services")
+            elif any(normalize_arabic_text(term) in norm for term in ("تأمين صحي", "التأمين الصحي")):
+                service_intents.add("health_insurance")
 
         intent = next(iter(service_intents)) if len(service_intents) == 1 else "unknown"
         intent_ar = "غير محدد (Unknown Intent)"
@@ -280,6 +337,9 @@ class ArabicNLPService:
         is_out_of_scope = is_out_of_scope or (
             "معاش" in norm
             and any(term in norm for term in ("احسب", "حساب قيمة", "هقبض كام", "هاقبض كام"))
+        ) or (
+            intent == "unknown"
+            and any(normalize_arabic_text(t) in norm for t in OUT_OF_SCOPE_NON_GOV_TERMS)
         )
 
         requested_aspect = detect_requested_aspect(norm)
