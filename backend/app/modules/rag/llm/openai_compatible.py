@@ -120,6 +120,8 @@ class _OpenAICompatibleBaseProvider:
         }
         if self._api_key and self._require_api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
+            if ".openai.azure.com" in self.base_url or ".cognitiveservices.azure.com" in self.base_url:
+                headers["api-key"] = self._api_key
         return headers
 
     def _request(

@@ -29,7 +29,8 @@ from app.schemas import (
     StructuredGuidance,
 )
 from app.services.evidence_validator import evidence_validator
-from app.services.nlp_integration import nlp_service
+from app.services.cache import public_answer_cache
+from app.services.nlp_integration import nlp_service, normalize_arabic_text
 from app.services.retrieval_integration import retrieval_service
 
 # Modular RAG imports
@@ -350,6 +351,8 @@ class RAGOrchestratorService:
         )
 
         # 6. Optional provider-backed generation over all verified retrieved evidence.
+        llm_ms = 0.0
+        cache_hit = False
         if coverage_report.missing_slots and not coverage_report.supported_slots:
             # Every explicitly requested fact (e.g., fees or income limit) is absent from
             # the reviewed official source: state this transparently without guessing.
@@ -359,15 +362,34 @@ class RAGOrchestratorService:
             )
             generation_info = GenerationInfo(status="not_attempted")
         else:
-            llm_answer, generated_citations, generation_info = self._generate_llm_answer(
-                question=request.question,
-                language=language,
-                retrieved_chunks=retrieved_chunks,
-            )
+            cache_key = None
+            settings = get_settings()
+            if (
+                settings.llm_mode in {"api", "local"}
+                and getattr(self, "llm_provider", None) is None
+                and not (nlp_result.entities or {}).get("used_conversation_context")
+                and retrieved_chunks
+            ):
+                chunk_sig = ",".join(str(c.get("chunk_id"))[:12] for c in retrieved_chunks[:4])
+                cache_key = f"{settings.llm_mode}:{settings.llm_model_id}:{language}:{normalize_arabic_text(request.question)}:{chunk_sig}"
+            cached_gen = public_answer_cache.get(cache_key) if cache_key else None
+            if cached_gen is not None:
+                formatted_answer, citations, generation_info = cached_gen
+                cache_hit = True
+            else:
+                t_llm = time.perf_counter()
+                llm_answer, generated_citations, generation_info = self._generate_llm_answer(
+                    question=request.question,
+                    language=language,
+                    retrieved_chunks=retrieved_chunks,
+                )
+                llm_ms = round((time.perf_counter() - t_llm) * 1000.0, 2)
 
-            if llm_answer:
-                formatted_answer = llm_answer
-                citations = generated_citations
+                if llm_answer:
+                    formatted_answer = llm_answer
+                    citations = generated_citations
+                    if cache_key and generation_info.status == "generated" and citations:
+                        public_answer_cache.set(cache_key, (formatted_answer, citations, generation_info))
 
             if coverage_report.missing_notice_ar:
                 if not any(
@@ -434,7 +456,9 @@ class RAGOrchestratorService:
             evidence_coverage=evidence_coverage_info,
             metrics={
                 "retrieval_time_ms": retrieval_time_ms,
+                "llm_time_ms": llm_ms,
                 "response_latency_ms": total_latency_ms,
+                "cache_hit": cache_hit,
             },
         )
 

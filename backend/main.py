@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -176,6 +177,45 @@ def process_chat_query(
         )
     except SessionOwnershipError as exc:
         raise HTTPException(status_code=404, detail="Conversation not found") from exc
+
+
+@app.post("/api/v1/chat/stream", tags=["Citizen Chat & RAG"])
+def process_chat_query_stream(
+    request: ChatRequest,
+    response: Response,
+    _: None = Depends(require_same_origin),
+    principal: AnonymousPrincipal | None = Depends(get_existing_anonymous_identity),
+    db_session: Session = Depends(get_db_session),
+):
+    """Stream validated citizen chat response via Server-Sent Events (SSE)."""
+    if not request.question or not request.question.strip():
+        raise HTTPException(status_code=400, detail="Invalid question: السؤال فارغ")
+
+    if principal is None:
+        if request.session_id:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        principal = issue_anonymous_identity(response, db_session)
+
+    try:
+        result = rag_service.process_citizen_query(
+            request,
+            owner_id=principal.user_id,
+            db_session=db_session,
+        )
+    except SessionOwnershipError as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
+
+    def _event_stream():
+        import json as _json
+
+        yield f"event: meta\ndata: {_json.dumps({'decision_type': result.decision_type, 'session_id': result.session_id, 'citations': [c.model_dump() for c in result.citations]}, ensure_ascii=False, default=str)}\n\n"
+        text = result.answer or ""
+        chunk_size = 48
+        for idx in range(0, len(text), chunk_size):
+            yield f"event: delta\ndata: {_json.dumps({'text': text[idx:idx + chunk_size]}, ensure_ascii=False)}\n\n"
+        yield f"event: done\ndata: {_json.dumps(result.model_dump(), ensure_ascii=False, default=str)}\n\n"
+
+    return StreamingResponse(_event_stream(), media_type="text/event-stream")
 
 
 # ============================================================================
