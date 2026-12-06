@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import {
+  getAdminDocuments,
   getAdminLLMStatus,
   getDocumentReviewPackage,
   getDocuments,
@@ -82,10 +83,14 @@ export default function SourceReview() {
       setErrorMessage(null);
       setConflictError(null);
       try {
-        const [pkg, status] = await Promise.all([
+        const [pkg, status, adminDocs] = await Promise.all([
           getDocumentReviewPackage(code, key.trim()),
           getAdminLLMStatus(key.trim()).catch(() => null),
+          getAdminDocuments(key.trim()).catch(() => null),
         ]);
+        if (adminDocs && adminDocs.length > 0) {
+          setDocuments(adminDocs);
+        }
         setReviewPackage(pkg);
         setLlmStatus(status);
         setLlmTestResult(null);
@@ -270,18 +275,19 @@ export default function SourceReview() {
           </section>
         )}
 
-        {/* Admin key entry (in-memory only) */}
+        {/* Admin credential entry (Entra ID Bearer JWT in production or X-Admin-Key in local dev; in-memory only) */}
         <section className="panel" style={{ marginBottom: "1.25rem" }}>
-          <h2 style={{ marginTop: 0 }}>حماية جلسة المراجعة</h2>
+          <h2 style={{ marginTop: 0 }}>حماية جلسة المراجعة والإدارة</h2>
           <p style={{ marginBottom: "0.75rem" }}>
-            أدخل مفتاح الإدارة المحلي (<code>X-Admin-Key</code>) لتحميل المستند وتسجيل قرار المراجعة.
-            يُحتفظ بالمفتاح في ذاكرة هذه الصفحة فقط ولا يُحفظ في المتصفح أو ملفات المشروع.
+            في بيئة الإنتاج على Microsoft Azure، أدخل رمز الوصول <strong>Microsoft Entra ID Bearer JWT</strong>{" "}
+            (للأدوار <code>HAQI.Admin</code> أو <code>HAQI.Reviewer</code>). وفي التطوير المحلي،
+            أدخل مفتاح الإدارة المحلي (<code>X-Admin-Key</code>). يُحتفظ ببيان الاعتماد في ذاكرة الصفحة فقط ولا يُحفظ في المتصفح.
           </p>
           <form onSubmit={handleUnlock} style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
             <input
               type="password"
-              aria-label="مفتاح الإدارة المحلي"
-              placeholder="أدخل مفتاح الإدارة المحلي..."
+              aria-label="رمز Entra ID Bearer أو مفتاح الإدارة المحلي"
+              placeholder="أدخل Entra ID Bearer JWT (إنتاج) أو مفتاح الإدارة المحلي..."
               value={adminKeyInput}
               onChange={(e) => setAdminKeyInput(e.target.value)}
               autoComplete="off"
@@ -292,7 +298,7 @@ export default function SourceReview() {
             </button>
             {activeAdminKey && (
               <button type="button" className="outline-btn" onClick={handleClearKey}>
-                مسح المفتاح وإغلاق الجلسة
+                مسح الجلسة وإغلاق المراجعة
               </button>
             )}
           </form>

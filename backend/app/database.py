@@ -318,6 +318,9 @@ class DatabaseManager:
         self,
         service_category: str | None = None,
         db_session: Session | None = None,
+        *,
+        exclude_rejected: bool = False,
+        verified_only: bool = False,
     ) -> list[dict[str, Any]]:
         with self._session_scope(db_session) as session:
             statement = select(OfficialDocumentORM).order_by(OfficialDocumentORM.id.asc())
@@ -327,10 +330,22 @@ class DatabaseManager:
                 )
             documents = list(session.scalars(statement))
             reviews = self._latest_reviews(session, [doc.doc_code for doc in documents])
-            return [
+            results = [
                 self._document_dict(document, reviews.get(document.doc_code))
                 for document in documents
             ]
+            if verified_only:
+                return [
+                    doc for doc in results if doc.get("verification_status") == "verified"
+                ]
+            if exclude_rejected:
+                return [
+                    doc
+                    for doc in results
+                    if doc.get("verification_status")
+                    not in {"rejected", "superseded", "invalid"}
+                ]
+            return results
 
     def create_document(
         self, doc_data: dict[str, Any], db_session: Session | None = None
@@ -836,6 +851,9 @@ class DatabaseManager:
         self,
         service_category: str | None = None,
         db_session: Session | None = None,
+        *,
+        exclude_rejected: bool = False,
+        verified_only: bool = False,
     ) -> list[dict[str, Any]]:
         with self._session_scope(db_session) as session:
             statement = (
@@ -858,7 +876,16 @@ class DatabaseManager:
             rows: list[dict[str, Any]] = []
             for chunk, document in records:
                 review = reviews.get(document.doc_code)
-                rows.append(self._chunk_document_dict(chunk, document, review))
+                row = self._chunk_document_dict(chunk, document, review)
+                if verified_only and row.get("verification_status") != "verified":
+                    continue
+                if exclude_rejected and row.get("verification_status") in {
+                    "rejected",
+                    "superseded",
+                    "invalid",
+                }:
+                    continue
+                rows.append(row)
             return rows
 
     def search_semantic_chunks(
@@ -1222,10 +1249,15 @@ class DatabaseManager:
         service_slug: str,
         sub_type: str | None = None,
         db_session: Session | None = None,
+        *,
+        exclude_rejected: bool = False,
     ) -> list[dict[str, Any]]:
         matches = [
             chunk
-            for chunk in self.get_all_chunks_with_docs(db_session=db_session)
+            for chunk in self.get_all_chunks_with_docs(
+                db_session=db_session,
+                exclude_rejected=exclude_rejected,
+            )
             if chunk["service_slug"] == service_slug
         ]
         if sub_type and sub_type != "general":

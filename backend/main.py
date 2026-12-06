@@ -121,8 +121,10 @@ def read_root():
 @app.get("/api/v1/health", tags=["Health & System Status"])
 def health_check(db_session: Session = Depends(get_db_session)):
     db_manager.check_ready()
-    docs = db_manager.list_documents(db_session=db_session)
-    chunks = db_manager.get_all_chunks_with_docs(db_session=db_session)
+    docs = db_manager.list_documents(db_session=db_session, exclude_rejected=True)
+    chunks = db_manager.get_all_chunks_with_docs(
+        db_session=db_session, exclude_rejected=True
+    )
     return {
         "status": "healthy",
         "developer": "Maha",
@@ -315,6 +317,7 @@ def list_government_services(
     chunks = db_manager.get_all_chunks_with_docs(
         service_category=category,
         db_session=db_session,
+        exclude_rejected=True,
     )
     return {
         "status": "success",
@@ -355,6 +358,7 @@ def get_service_procedure(
         service_slug=service_slug,
         sub_type=sub_type,
         db_session=db_session,
+        exclude_rejected=True,
     )
     if not matches:
         raise HTTPException(status_code=404, detail=f"Service '{service_slug}' not found")
@@ -572,10 +576,37 @@ def register_government_authority(
 )
 def list_official_documents(
     category: str | None = None,
+    verified_only: bool = Query(
+        default=False,
+        description="Return only human-verified active official sources.",
+    ),
     db_session: Session = Depends(get_db_session),
 ):
-    """Returns registered source records and their current review state."""
-    return db_manager.list_documents(service_category=category, db_session=db_session)
+    """Returns active public source records, excluding rejected/superseded records."""
+    return db_manager.list_documents(
+        service_category=category,
+        db_session=db_session,
+        exclude_rejected=True,
+        verified_only=verified_only,
+    )
+
+
+@app.get(
+    "/api/v1/admin/documents",
+    response_model=list[DocumentMetadataSchema],
+    tags=["Knowledge Base & Metadata Registry"],
+    dependencies=[Depends(require_reviewer)],
+)
+def list_all_documents_for_review(
+    category: str | None = None,
+    db_session: Session = Depends(get_db_session),
+):
+    """Admin/reviewer endpoint returning full catalog including archived/rejected audit records."""
+    return db_manager.list_documents(
+        service_category=category,
+        db_session=db_session,
+        exclude_rejected=False,
+    )
 
 
 @app.post(

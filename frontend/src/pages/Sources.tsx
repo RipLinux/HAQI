@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import Shell from "../components/layout/Shell";
 import Badge from "../components/common/Badge";
 import { disclaimer } from "../data/services";
@@ -14,24 +13,38 @@ export default function Sources() {
 
   useEffect(() => {
     const controller = new AbortController();
-    getDocuments(controller.signal).then(setDocuments).catch(() => {
-      if (!controller.signal.aborted) setError(true);
-    });
+    getDocuments(controller.signal, { verifiedOnly: true })
+      .then((list) =>
+        setDocuments(list.filter((doc) => doc.verification_status === "verified"))
+      )
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true);
+      });
     return () => controller.abort();
   }, [attempt]);
+
+  const authorityCount = documents
+    ? new Set(documents.map((doc) => doc.authority).filter(Boolean)).size
+    : 0;
 
   return (
     <Shell>
       <main className="page wrap">
         <div className="page-intro">
-          <h1>المصادر والموثوقية</h1>
+          <h1>المصادر الرسمية الموثّقة</h1>
           <p>
-            راجعي الجهة الناشرة وحالة التحقق لكل مصدر. لا يظهر المصدر على أنه موثّق إلا
-            بعد تسجيل مراجعة بشرية ودليلها.
+            يعرض هذا الدليل المصادر الحكومية المصرية الرسمية الموثّقة والمعتمدة فقط.
+            تُستبعد المصادر المرفوضة أو المستبدَلة تلقائياً من العرض العام ومن محرك البحث.
           </p>
+          {documents !== null && (
+            <p className="muted" data-testid="verified-source-summary">
+              إجمالي المصادر الموثّقة النشطة: <strong>{documents.length}</strong> وثيقة رسمية
+              عبر <strong>{authorityCount}</strong> جهة حكومية.
+            </p>
+          )}
         </div>
         <section aria-labelledby="source-register">
-          <h2 id="source-register">سجل المصادر</h2>
+          <h2 id="source-register">سجل المصادر المعتمدة</h2>
           {error ? (
             <div className="panel">
               <p role="alert">تعذّر تحميل المصادر.</p>
@@ -43,34 +56,32 @@ export default function Sources() {
           ) : documents === null ? (
             <p role="status">جارٍ تحميل المصادر…</p>
           ) : documents.length === 0 ? (
-            <p>لا توجد مصادر مسجلة حاليًا.</p>
+            <p>لا توجد مصادر موثّقة مسجلة حاليًا.</p>
           ) : (
             <ul className="source-register">
               {documents.map((document) => (
                 <li className="panel" key={document.doc_code}>
-                  <Badge kind={document.verification_status === "verified" ? "verified" : "warning"}>
+                  <Badge kind="verified">
                     {verificationLabels[document.verification_status]}
                   </Badge>
                   <h3>{document.title}</h3>
                   <p>{document.authority} · {document.service_category}</p>
                   <p>آخر مراجعة مسجلة {document.reviewed_at || "غير مسجل"}</p>
                   {document.reviewer_id && <p>المراجع المسجل: {document.reviewer_id}</p>}
-                  {document.review_notes && <p>ملاحظات المراجعة: {document.review_notes}</p>}
                   {document.review_evidence_url && (
                     <p>
                       <a href={document.review_evidence_url} target="_blank" rel="noreferrer">
-                        دليل المراجعة
+                        دليل المراجعة الرسمي
                       </a>
                     </p>
                   )}
                   <p>آخر تحديث {document.last_updated || "غير مسجل"} · الإصدار {document.version}</p>
                   <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
                     {/^https?:\/\//i.test(document.original_url) && (
-                      <a className="outline-btn" href={document.original_url} target="_blank" rel="noreferrer">فتح المصدر الرسمي</a>
+                      <a className="outline-btn" href={document.original_url} target="_blank" rel="noreferrer">
+                        فتح المصدر الرسمي
+                      </a>
                     )}
-                    <Link className="outline-btn" to={`/review/${encodeURIComponent(document.doc_code)}`}>
-                      مراجعة واعتماد المصدر
-                    </Link>
                   </div>
                 </li>
               ))}

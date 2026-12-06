@@ -53,9 +53,42 @@ export async function getServiceDetails(
   return response.json() as Promise<ServiceDetailsResponse>;
 }
 
-export async function getDocuments(signal?: AbortSignal): Promise<OfficialDocument[]> {
-  const response = await fetch(`${API_URL}/documents`, { signal });
+export async function getDocuments(
+  signal?: AbortSignal,
+  options?: { verifiedOnly?: boolean }
+): Promise<OfficialDocument[]> {
+  const query = options?.verifiedOnly ? "?verified_only=true" : "";
+  const response = await fetch(`${API_URL}/documents${query}`, { signal });
   if (!response.ok) throw new Error("Could not load documents");
+  return response.json();
+}
+
+export function buildAdminAuthHeaders(credential: string): Record<string, string> {
+  const trimmed = credential.trim();
+  if (/^bearer\s+/i.test(trimmed)) {
+    return { Authorization: trimmed };
+  }
+  // 3-segment JWT (Microsoft Entra ID OIDC Bearer token)
+  if (/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(trimmed)) {
+    return { Authorization: `Bearer ${trimmed}` };
+  }
+  return { "X-Admin-Key": trimmed };
+}
+
+export async function getAdminDocuments(
+  adminCredential: string,
+  signal?: AbortSignal
+): Promise<OfficialDocument[]> {
+  const response = await fetch(`${API_URL}/admin/documents`, {
+    headers: buildAdminAuthHeaders(adminCredential),
+    signal,
+  });
+  if (!response.ok) {
+    throw new ReviewApiError(
+      response.status,
+      `تعذّر تحميل سجل المصادر الإداري (رمز الحالة ${response.status})`
+    );
+  }
   return response.json();
 }
 
@@ -103,7 +136,7 @@ export async function getDocumentReviewPackage(
   const response = await fetch(
     `${API_URL}/documents/${encodeURIComponent(docCode)}/review-package`,
     {
-      headers: { "X-Admin-Key": adminKey },
+      headers: buildAdminAuthHeaders(adminKey),
       signal,
     }
   );
@@ -130,7 +163,7 @@ export async function submitSourceReview(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Admin-Key": adminKey,
+        ...buildAdminAuthHeaders(adminKey),
       },
       body: JSON.stringify(payload),
     }
@@ -152,7 +185,7 @@ export async function getAdminLLMStatus(
   signal?: AbortSignal
 ): Promise<AdminLLMStatus> {
   const response = await fetch(`${API_URL}/admin/llm/status`, {
-    headers: { "X-Admin-Key": adminKey },
+    headers: buildAdminAuthHeaders(adminKey),
     signal,
   });
   if (!response.ok) {
@@ -169,7 +202,7 @@ export async function testAdminLLMConnection(
 ): Promise<AdminLLMConnectionTest> {
   const response = await fetch(`${API_URL}/admin/llm/test-connection`, {
     method: "POST",
-    headers: { "X-Admin-Key": adminKey },
+    headers: buildAdminAuthHeaders(adminKey),
   });
   if (!response.ok) {
     throw new ReviewApiError(
