@@ -2,15 +2,15 @@
 
 > **Last Updated:** 2026-12-06 | **Primary Agent:** Google Antigravity (VS Code)
 
-## 1. Current Repository & Release State
-- **Active Branch:** `transfer/device-b-acceptance-2026-12-05` (`main` untouched)
-- **Deployed Release SHA:** `fe553e7` (matching `haqi-backend:fe553e7` + `haqi-frontend:fe553e7`, CI run `47588940566` = `success`)
+## 1. Current Repository & Production Release
+- **Branch:** `transfer/device-b-acceptance-2026-12-05` (`main` untouched)
+- **Deployed Code Release SHA:** `aaa0cf8` (`haqi-backend:aaa0cf8` + `haqi-frontend:aaa0cf8`, CI run `47591917180` = `success`)
 - **Live Azure URLs:**
   - Frontend: https://ca-haqi-frontend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io
   - Backend: https://ca-haqi-backend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io
 
-## 2. Final Production State
-- **Knowledge Base:** **151 unique verified official `.gov.eg` documents** (`156` total, `5` legacy records auditably resolved, `0` pending), **248 indexed chunks**, **234 `384`-dim E5 embeddings** across **8 Egyptian authorities** (`khadamatmisr`, `moss`, `moi`, `nosi`, `cairo`, `mol`, `eta`, `cpa`).
-- **Retrieval & LLM:** `RETRIEVAL_MODE=hybrid` (BM25 + baked `118 MB` ONNX `intfloat/multilingual-e5-small` + `pgvector 0.8.7` + RRF), `qwen3.5:2b-q4_K_M` on `ca-haqi-ollama-demo` (`2.0 vCPU / 4.0 GiB`, `minReplicas: 1`), Arabic PDF RTL reading order fixed in `pdf_extractor.py`, out-of-scope detection & bounded citation repair active.
-- **Verification:** `285 passed`, `ruff` clean, `100/100` AI & safety benchmark, live Playwright Desktop + Mobile RTL passed with `CONSOLE_ERRORS=0`.
-- **Full Reports:** `docs/DEPLOYMENT_REPORT.md` & `docs/SOURCE_COVERAGE_MATRIX.md`.
+## 2. Final Delivered Architecture
+- **Primary LLM:** Azure AI `gpt-4.1-mini` (`2025-04-14`, `ai-haqi-demo-frc`, `francecentral`, `LLM_MODE=api`, key in Key Vault `azure-ai-api-key` + encrypted ACA secret). Standby fallback: `ca-haqi-ollama-demo` (`qwen3.5:2b-q4_K_M`, `minReplicas: 0`).
+- **Retrieval & Caching:** `RETRIEVAL_MODE=hybrid` (BM25 + baked `118 MB` ONNX `intfloat/multilingual-e5-small` + `pgvector 0.8.7` + RRF) + bounded query-embedding & public-answer caching (`backend/app/services/cache.py`) + SSE streaming (`/api/v1/chat/stream`).
+- **Knowledge Base:** **151 verified official `.gov.eg` documents** (`156` total, `0` pending), **248 indexed chunks**, **234 `384`-dim E5 embeddings** across **8 Egyptian government authorities**.
+- **Reports:** `docs/DEPLOYMENT_REPORT.md`, `docs/PERFORMANCE_REPORT.md`, `docs/AI_QUALITY_EVALUATION.md`, `docs/SOURCE_COVERAGE_MATRIX.md`.
