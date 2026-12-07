@@ -10,9 +10,9 @@
 
 | Service | Live URL | Region | Deployed Code SHA |
 | --- | --- | --- | --- |
-| **Frontend (React + Vite RTL)** | https://ca-haqi-frontend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io | `francecentral` | `aaa0cf8` |
-| **Backend API (FastAPI)** | https://ca-haqi-backend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io | `francecentral` | `aaa0cf8` |
-| **API Health / Readiness** | `/api/v1/health` · `/api/v1/ready` | `francecentral` | `aaa0cf8` |
+| **Frontend (React + Vite RTL)** | https://ca-haqi-frontend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io | `francecentral` | `3ec68e0` |
+| **Backend API (FastAPI)** | https://ca-haqi-backend-demo.yellowbay-659b3784.francecentral.azurecontainerapps.io | `francecentral` | `3ec68e0` |
+| **API Health / Readiness** | `/api/v1/health` · `/api/v1/ready` | `francecentral` | `3ec68e0` |
 | **Database (PostgreSQL 16 + pgvector 0.8.7)** | Azure Flexible Server (private/TLS) | `spaincentral` | Alembic `9e2f4a7c8b10` |
 | **Primary LLM (Azure AI)** | `gpt-4.1-mini` (`2025-04-14`, `LLM_MODE=api`) | `francecentral` | Managed via Key Vault |
 | **Standby Fallback LLM** | `qwen3.5:2b-q4_K_M` (`ca-haqi-ollama-demo`, `minReplicas: 0`) | `francecentral` | `$0` idle standby |
@@ -25,7 +25,7 @@
 | :---: | :---: |
 | ![HAQI Citizen Assistant Home](docs/assets/live_assistant_home.png) | ![HAQI National ID Answer](docs/assets/live_assistant_nid_answer.png) |
 
-| Passport Guidance with Official Sources | Official `.gov.eg` Sources Catalog (`312` Links) |
+| Passport Guidance with Official Sources | Clean `/sources` Catalog (`151` Verified, `0` Rejected) |
 | :---: | :---: |
 | ![HAQI Passport Answer](docs/assets/live_assistant_passport_answer.png) | ![HAQI Official Sources Catalog](docs/assets/live_sources_catalog.png) |
 
@@ -35,18 +35,18 @@
 
 ---
 
-## Verified Production Metrics (`aaa0cf8`)
+## Verified Production Metrics (`3ec68e0`)
 
 | Dimension | Verified Result | Notes |
 | --- | --- | --- |
-| **Official Knowledge Base** | **151 unique verified `.gov.eg` documents** (`248` chunks, `234` active 384-dim E5 embeddings) | `156` total cataloged (`5` legacy records resolved `rejected`, `0` pending) across **8 Egyptian authorities** |
+| **Official Knowledge Base** | **151 unique verified `.gov.eg` documents** (`240` active chunks, `234` active 384-dim E5 embeddings) | `5` legacy/rejected records excluded from public `/sources` & retrieval (`0` pending), preserved in `/api/v1/admin/documents` across **8 Egyptian authorities** |
 | **Head-to-Head Model Upgrade** | `12.15 s` → **`1.64 s`** mean (`9.12 s` → **`1.53 s`** TTFT; `8.5` → **`71.3 tok/s`**) | Direct inference upgrade from CPU `qwen3.5:2b-q4_K_M` to Azure AI `gpt-4.1-mini` |
 | **Live Azure E2E Latency (Fresh)** | **`2.23 s`** warm-process mean (`3.17 s` incl. cold ONNX load; `llm_time_ms = 870–1,310 ms`) | Improved from `14.69 s` fresh mean / `21.50 s` P95 on Qwen 2B |
 | **Live Azure E2E Latency (Cached)** | **`0.96 s`** mean (`hit = 1.0`) | Bounded in-process `public_answer_cache` & `query_embedding_cache` |
 | **Live Concurrency Load Test** | **10/10** concurrent users (`0%` error, `P50 = 2.84 s`, `P95 = 4.70 s`) | 1 user `P95 0.99 s`; 5 users `P95 2.68 s` |
 | **Live Browser E2E (Playwright)** | **6/6** suggestions, **12/12** supported (`12/12` direct LLM, `0` fallbacks), **2/2** safe abstentions | Desktop + Mobile `390px` RTL (`overflowX=false`, `0` console errors) |
 | **100-Question Evaluation Suite** | **100 / 100** | 50 supported, 15 follow-ups, 10 ambiguous, 15 unrelated, 10 adversarial/new-authority |
-| **Automated Quality Gates** | **285 passed, 0 failed** (`pytest`), `ruff` clean, Vite build clean | GitHub Actions CI green |
+| **Automated Quality Gates** | **286 passed, 0 failed** (`pytest`), `ruff` clean, Vite build clean | GitHub Actions CI green (run `47658407163`) |
 | **Estimated Monthly Azure Cost** | **~$22–$25 / month** (`Azure for Students` credit) | Down from ~$35–$48/month after scaling Ollama standby to `0` |
 
 ---
@@ -125,11 +125,11 @@ cd frontend && npm run build
 
 | Path | Purpose |
 | --- | --- |
-| `backend/` | FastAPI application (`main.py`), SQLAlchemy models, Alembic migrations, Hybrid RAG pipeline, `EvidenceValidator`, official web search, and `285` automated tests |
+| `backend/` | FastAPI application (`main.py`, `29` routes), SQLAlchemy models, Alembic migrations, Hybrid RAG pipeline, `EvidenceValidator`, official web search, and `286` automated tests |
 | `frontend/` | React + TypeScript + Vite Arabic RTL citizen UI (`/`, `/sources`, `/services`, `/review`) |
 | `infra/azure/` | Azure Bicep IaC templates, Container Apps, Key Vault, ACR, and PostgreSQL deployment scripts |
-| `docs/` | Complete technical, architectural, AI/RAG, database, API, deployment, privacy, and Arabic user documentation |
-| `presentation/` | Complete 40-minute editable Arabic PowerPoint (`HAQI_Final_Presentation.pptx`), PDF export, generator script, speaker notes, 5-minute demo script, 32 defense Q&As, and 1-page summary |
+| `docs/` | Consolidated master guide (`HAQI_MASTER_DOCUMENTATION.md`) plus detailed technical, architectural, AI/RAG, database, API, admin access, deployment, privacy, and Arabic user documentation |
+| `presentation/` | Official 40-minute editable English PowerPoint (`HAQI_Final_Presentation.pptx`, 30 slides), PDF export, template backup & generator script, English/Arabic speaker notes & demo scripts, 32 defense Q&As, and 1-page summary |
 | `scripts/` | Official source ingestion, verification, benchmarking, and live acceptance verification scripts |
 
 ---
@@ -154,12 +154,13 @@ cd frontend && npm run build
 
 ## Documentation Index
 
+- **Consolidated Master Guide (Start Here):** [HAQI Master Documentation (التوثيق المجمّع)](docs/HAQI_MASTER_DOCUMENTATION.md)
 - **Overview & Architecture**: [Project Overview](docs/PROJECT_OVERVIEW.md) · [System Architecture](docs/SYSTEM_ARCHITECTURE.md) · [AI & RAG Documentation](docs/AI_AND_RAG_DOCUMENTATION.md)
 - **Data & Interfaces**: [Database Documentation](docs/DATABASE_DOCUMENTATION.md) · [API Documentation](docs/API_DOCUMENTATION.md) · [Source Coverage Matrix](docs/SOURCE_COVERAGE_MATRIX.md)
 - **Operations & Security**: [Deployment Guide](docs/DEPLOYMENT_GUIDE.md) · [Deployment Report](docs/DEPLOYMENT_REPORT.md) · [Privacy & Data Handling](docs/PRIVACY_AND_DATA_HANDLING.md) · [Security Policy](SECURITY.md)
 - **Evaluation & Quality**: [Performance Report](docs/PERFORMANCE_REPORT.md) · [AI Quality Evaluation](docs/AI_QUALITY_EVALUATION.md) · [Testing & Evaluation](docs/TESTING_AND_EVALUATION.md)
 - **Guides & Limitations**: [Arabic User Guide (دليل المستخدم)](docs/USER_GUIDE_AR.md) · [Admin Access & Source Management](docs/ADMIN_ACCESS_AND_SOURCE_MANAGEMENT.md) · [Admin & Reviewer Guide](docs/ADMIN_REVIEWER_GUIDE.md) · [Known Limitations & Future Work](docs/KNOWN_LIMITATIONS_AND_FUTURE_WORK.md)
-- **Final Defense & Presentation**: [One-Page Summary (AR)](presentation/HAQI_One_Page_Summary_AR.md) · [Speaker Notes (AR)](presentation/HAQI_Speaker_Notes_AR.md) · [5-Minute Demo Script (AR)](presentation/HAQI_Demo_Script_AR.md) · [Defense Q&A (AR)](presentation/HAQI_Defense_QA_AR.md)
+- **Final Defense & Presentation**: [Speaker Notes (EN)](presentation/HAQI_Speaker_Notes_EN.md) · [5-Minute Demo Script (EN)](presentation/HAQI_Demo_Script_EN.md) · [One-Page Summary (AR)](presentation/HAQI_One_Page_Summary_AR.md) · [Defense Q&A (AR)](presentation/HAQI_Defense_QA_AR.md)
 
 ---
 
